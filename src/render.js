@@ -2,8 +2,10 @@ import {
   BOARD, TUNING, between, clamp, closestSeam, layoutFor, mix, openingLip, openings, point, randomFrom,
 } from './geometry.js';
 import { createLiquidSplash } from './liquid-splash.js';
+import { loadIllustration } from './illustrations.js';
 import { drawBlisters, drawLiftedBlisters, drawPearlBench, drawRuptureGas, rupturePose } from './harvest-render.js';
 import { nodeFor } from './nodes.js';
+import { loadPearlIllustration } from './pearl-render.js';
 import { STONE } from './blade.js';
 import { exposed, peelFront, peelHandle } from './specimen.js';
 
@@ -11,27 +13,12 @@ const shell = new Path2D(
   'M66 139C64 124 73 108 78 97C79 81 92 73 101 69C109 54 126 53 142 58C157 49 178 51 192 62C207 59 220 64 231 72C247 72 256 78 264 91C276 91 284 98 290 109C305 115 310 126 310 145C327 157 326 171 327 187C346 203 344 220 338 235C346 249 336 269 324 276C325 290 311 303 300 307C295 323 276 328 261 330C251 345 230 348 218 342C205 354 184 352 169 342C148 347 134 336 127 326C109 330 91 317 88 300C72 295 62 282 63 263C50 251 49 233 58 218C47 204 49 188 57 177C47 161 54 148 66 139Z',
 );
 
-const tether = new Path2D(
-  'M247 82C270 75 306 72 320 53C333 35 310 23 314 11C315 5 321 2 325 4C317 11 324 18 331 22C347 34 349 46 340 64C330 87 309 106 272 117Z',
-);
-
+// These three folds provide a traceable husk while the illustration loads.
 const shellFolds = [
-  ['M73 143C94 123 85 115 102 102C117 92 133 96 146 81C155 70 170 65 185 65', 1],
-  ['M59 179C70 164 83 159 96 154C110 149 118 130 134 122C161 107 165 88 186 89C210 89 205 100 225 98C241 96 250 94 267 106C275 113 287 120 298 120', -1],
-  ['M61 213C87 193 98 195 117 177C132 162 142 162 163 159C183 151 185 139 211 129C238 119 257 123 279 142C291 152 303 148 315 157', 1],
-  ['M62 244C87 227 100 233 119 220C141 204 141 186 166 181C187 178 196 182 215 171C239 157 247 149 267 158C282 165 297 182 320 178', -1],
-  ['M69 266C81 257 96 263 117 250C130 242 138 229 158 226C189 224 193 212 213 205C240 196 252 179 271 186C285 189 295 204 318 209', 1],
-  ['M83 286C104 267 112 282 138 265C148 252 171 254 181 244C195 236 198 230 217 231C247 233 256 209 276 214C290 217 301 226 329 229', -1],
-  ['M104 310C122 301 141 295 148 281C162 261 186 265 200 254C213 244 227 259 242 250C264 235 279 238 292 247C301 253 313 252 330 249', 1],
-  ['M130 322C160 319 157 303 178 294C194 287 213 292 226 274C239 256 259 268 267 261C285 253 294 273 316 267', -1],
-  ['M168 335C189 326 187 313 207 312C230 308 233 287 252 291C273 296 281 281 298 285', 1],
-  ['M221 335C237 323 253 325 262 313C267 305 283 307 296 295', -1],
-  ['M104 84C115 73 123 76 136 73', 1],
-  ['M207 71C218 76 218 85 236 86', 1],
-  ['M88 195C95 188 100 186 107 184', -1],
-  ['M145 232C159 223 176 233 185 218', -1],
-  ['M271 312C281 310 286 307 288 302', -1],
-];
+  'M73 133C122 88 141 132 180 87C214 54 264 91 264 120C267 142 237 155 216 136C193 115 227 100 242 116C249 124 239 134 232 129',
+  'M54 207C91 164 131 179 164 151C192 132 192 166 238 172C282 172 282 144 308 151',
+  'M71 271C122 236 141 259 176 225C209 195 231 217 259 200C287 182 301 197 328 183',
+].map((path) => new Path2D(path));
 
 const lobeArt = [
   [171, 145, 'M150 152C153 130 179 125 200 133C221 140 230 156 218 174C205 193 181 196 164 183C152 175 145 165 150 152Z'],
@@ -47,7 +34,7 @@ const lobeArt = [
 const ink = '#352e27';
 const materials = {
   flesh: ['#d99258', '#b66b42', '#704333'],
-  membrane: ['#e4a196', '#bb786d', '#844c48'],
+  membrane: ['#e2a0af', '#b96a7d', '#763b4e'],
 };
 
 function smoothLine(ctx, points, connected = false) {
@@ -92,69 +79,45 @@ function patina(ctx, random, amount, colors, bounds, size = 1.9) {
   }
 }
 
-function createShellLayer(seed) {
+function createShellLayer(appearance, image) {
   const layer = document.createElement('canvas');
   const scale = 2;
   layer.width = BOARD.width * scale;
   layer.height = BOARD.height * scale;
   const ctx = layer.getContext('2d');
   ctx.scale(scale, scale);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  const appearance = nodeFor(seed).shell;
-  ctx.translate(197, 203);
+
+  if (image.naturalWidth) {
+    // Every plate is trimmed to its silhouette. Keep the crease and all hit regions
+    // in board coordinates, with the husk centered on the same work area at every stage.
+    const width = 312 * appearance.width;
+    const height = 301 * appearance.height;
+    ctx.drawImage(image, 198 - width / 2, 196 - height / 2, width, height);
+    return layer;
+  }
+
+  ctx.translate(197, 196);
   ctx.scale(appearance.width, appearance.height);
-  ctx.translate(-197, -203);
-
-  ctx.save();
-  ctx.translate(0, 8);
-  fill(ctx, tether, '#30351f55');
-  fill(ctx, shell, '#2929216b');
-  ctx.restore();
-
-  fill(ctx, tether, radial(ctx, 319, 51, 85, appearance.colors));
-  line(ctx, tether, ink, 2.2);
-  for (const wrinkle of [
-    'M316 73Q325 75 325 82', 'M326 57Q334 56 340 61', 'M325 40Q334 35 344 39',
-    'M318 27Q325 21 330 22', 'M291 82Q303 85 306 94', 'M272 89Q280 91 285 101',
-  ]) {
-    line(ctx, new Path2D(wrinkle), '#624b3b', 1.1);
-  }
-
+  ctx.translate(-197, -196);
   fill(ctx, shell, radial(ctx, 142, 124, 220, appearance.colors));
-  ctx.save();
-  ctx.clip(shell);
-  const shade = ctx.createLinearGradient(62, 93, 323, 321);
-  shade.addColorStop(0, '#fbefd927');
-  shade.addColorStop(0.53, '#ffffff00');
-  shade.addColorStop(1, '#3f241e3d');
-  fill(ctx, shell, shade);
+  line(ctx, shell, ink, 1.8);
+  for (const fold of shellFolds) line(ctx, fold, '#715449', 1);
+  return layer;
+}
 
-  for (const [path, side] of shellFolds) {
-    const fold = new Path2D(path);
-    ctx.save();
-    ctx.translate(0, 2.4 * side);
-    line(ctx, fold, '#684e3d2e', 8.1);
-    line(ctx, fold, '#674a3847', 3.3);
-    ctx.translate(0, -4.9 * side);
-    line(ctx, fold, '#f8dec054', 3.5);
-    ctx.restore();
-    line(ctx, fold, '#49372db5', 1.03);
-  }
-
-  const random = randomFrom(seed);
-  patina(ctx, random, 1700, ['#5e46384d', '#49362a40', '#edceb886', '#f1dcc497'],
-    { x: 48, y: 49, width: 295, height: 308 }, 2.5);
-  for (let index = 0; index < 95; index++) {
-    const x = 62 + random() * 270;
-    const y = 58 + random() * 285;
-    const wrinkle = new Path2D();
-    wrinkle.moveTo(x, y);
-    wrinkle.bezierCurveTo(x + 4, y - 6, x + 8, y - 2, x + 13, y - 9);
-    line(ctx, wrinkle, '#5d473b67', 0.68);
-  }
-  ctx.restore();
-  line(ctx, shell, ink, 2.4);
+function createShellShadow(body) {
+  const layer = document.createElement('canvas');
+  layer.width = body.width;
+  layer.height = body.height;
+  const ctx = layer.getContext('2d');
+  ctx.shadowColor = '#302d2059';
+  ctx.shadowOffsetX = 4;
+  ctx.shadowOffsetY = 12;
+  ctx.shadowBlur = 18;
+  ctx.drawImage(body, 0, 0);
+  ctx.shadowColor = 'transparent';
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.drawImage(body, 0, 0);
   return layer;
 }
 
@@ -163,7 +126,7 @@ function trayLine(ctx, x, y, dx, dy) {
   path.moveTo(x, y + 12 * dy);
   path.lineTo(x, y);
   path.lineTo(x + 12 * dx, y);
-  line(ctx, path, '#e1dfbb6e', 1);
+  line(ctx, path, '#30382b78', 0.9);
 }
 
 function createTrayLayer() {
@@ -172,22 +135,22 @@ function createTrayLayer() {
   layer.height = BOARD.height * 2;
   const ctx = layer.getContext('2d');
   ctx.scale(2, 2);
-  const background = radial(ctx, 176, 140, 259, ['#90937a', '#7b8069', '#686e58']);
+  const background = radial(ctx, 168, 128, 292, ['#949881', '#888f76', '#79836c']);
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, BOARD.width, BOARD.height);
   const random = randomFrom(49582);
-  patina(ctx, random, 2400, ['#e4ddaf1d', '#3d432d29', '#bab88f44'],
+  patina(ctx, random, 3300, ['#e4ddaf1c', '#3d432d26', '#bab88f34'],
     { x: 0, y: 0, width: BOARD.width, height: BOARD.height }, 1.9);
 
   for (const [x, y, dx, dy] of [[14, 15, 1, 1], [386, 15, -1, 1], [14, 359, 1, -1], [386, 359, -1, -1]]) {
     trayLine(ctx, x, y, dx, dy);
   }
-  ctx.strokeStyle = '#ddd7b63f';
+  ctx.strokeStyle = '#30382b65';
   ctx.lineWidth = 0.8;
-  for (let x = 36; x < 111; x += 6) {
+  for (let x = 27; x < 98; x += 7) {
     ctx.beginPath();
     ctx.moveTo(x, 344);
-    ctx.lineTo(x, x % 12 === 0 ? 353 : 349);
+    ctx.lineTo(x, (x - 27) % 35 === 0 ? 353 : 349);
     ctx.stroke();
   }
   return layer;
@@ -207,12 +170,16 @@ function cavityPath(seam, range) {
   return path;
 }
 
-function createLobeLayer() {
+function createLobeLayer(image) {
   const layer = document.createElement('canvas');
   layer.width = BOARD.width * 2;
   layer.height = BOARD.height * 2;
   const ctx = layer.getContext('2d');
   ctx.scale(2, 2);
+  if (image?.naturalWidth) {
+    ctx.drawImage(image, 66, 63, 270, 250);
+    return layer;
+  }
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   const random = randomFrom(1223);
@@ -232,12 +199,16 @@ function createLobeLayer() {
   return layer;
 }
 
-function createMembraneGrain() {
+function createMembraneGrain(image) {
   const layer = document.createElement('canvas');
   layer.width = BOARD.width * 2;
   layer.height = BOARD.height * 2;
   const ctx = layer.getContext('2d');
   ctx.scale(2, 2);
+  if (image?.naturalWidth) {
+    ctx.drawImage(image, 71, 66, 267, 244);
+    return layer;
+  }
   ctx.lineCap = 'round';
   patina(ctx, randomFrom(1578), 430, ['#6c403a47', '#fed0bd75', '#ecafa88f'],
     { x: 65, y: 80, width: 285, height: 220 });
@@ -345,7 +316,7 @@ function drawDiffuserContact(ctx, gesture) {
   line(ctx, sheen, '#ffedd0', 2.3);
 }
 
-function drawFlap(ctx, specimen, ranges, pose) {
+function drawFlap(ctx, specimen, ranges, pose, fibers) {
   const front = peelFront(specimen);
   if (front === -1) return;
   const attachment = layoutFor(specimen).anchors[front];
@@ -386,6 +357,12 @@ function drawFlap(ctx, specimen, ranges, pose) {
   fill(ctx, flap, '#3d251d62');
   ctx.restore();
   fill(ctx, flap, radial(ctx, length - 5, -width / 2, Math.max(29, length * 0.85), materials.membrane));
+  if (fibers.naturalWidth) {
+    ctx.save();
+    ctx.clip(flap);
+    ctx.drawImage(fibers, -9, -width * 1.3, length + rim + 14, width * 2.4);
+    ctx.restore();
+  }
   line(ctx, flap, '#67423c', 1.18);
 
   for (const crease of [-0.55, -0.14, 0.25]) {
@@ -498,8 +475,8 @@ function drawSeam(ctx, specimen, lobes) {
   // The same seam samples determine the playable cut and its visible lips.
   const lip = new Path2D();
   smoothLine(lip, seam);
-  line(ctx, lip, '#f3d8b885', 4);
-  line(ctx, lip, '#503a2e', 1.6);
+  line(ctx, lip, '#fbe6c4b0', 4.2);
+  line(ctx, lip, '#51362e', 1.95);
 
   const ranges = openings(specimen.cut);
   for (const range of ranges) {
@@ -546,7 +523,6 @@ function drawContact(ctx, gesture, seam) {
   if (gesture?.tool !== 'blade') return;
   const { x, y } = gesture.contact;
   ctx.save();
-  ctx.clip(shell);
   const depression = ctx.createRadialGradient(x, y, 0, x, y, 21);
   depression.addColorStop(0, '#4f342943');
   depression.addColorStop(1, '#00000000');
@@ -626,22 +602,49 @@ function drawDebug(ctx, specimen, pose) {
   line(ctx, region, '#fff4d9a9', 0.8);
 }
 
-export function createRenderer(canvas, { debug = false, reducedMotion = false } = {}) {
+export function createRenderer(canvas, { debug = false, reducedMotion = false, onArtReady = () => {} } = {}) {
   const ctx = canvas.getContext('2d');
   const tray = createTrayLayer();
-  const lobes = createLobeLayer();
-  const grain = createMembraneGrain();
+  const anatomy = document.createElement('canvas');
+  anatomy.width = tray.width;
+  anatomy.height = tray.height;
+  const tissueCtx = anatomy.getContext('2d');
+  tissueCtx.scale(2, 2);
+  tissueCtx.lineCap = 'round';
+  tissueCtx.lineJoin = 'round';
+  const husks = new Map();
+  let lobes = createLobeLayer();
+  const tissue = loadIllustration('carrom-tissue', () => {
+    lobes = createLobeLayer(tissue);
+    onArtReady();
+  });
+  loadPearlIllustration(onArtReady);
+  let grain = createMembraneGrain();
+  const fibers = loadIllustration('membrane-fibers', () => {
+    grain = createMembraneGrain(fibers);
+    onArtReady();
+  });
   const splash = createLiquidSplash(reducedMotion);
   let body;
+  let shadow;
   let seed;
   let pose = null;
   let recoil = null;
   let release = null;
 
   function draw(specimen, harvest, gesture, time, tool) {
-    if (seed !== specimen.seed) {
+    if (!body || seed !== specimen.seed) {
       seed = specimen.seed;
-      body = createShellLayer(seed);
+      const appearance = nodeFor(seed).shell;
+      if (!husks.has(appearance.art)) {
+        const image = loadIllustration(`husk-${appearance.art}`, () => {
+          body = undefined;
+          onArtReady();
+        });
+        husks.set(appearance.art, image);
+      }
+      body = createShellLayer(appearance, husks.get(appearance.art));
+      shadow = createShellShadow(body);
     }
     const pull = gesture?.pull;
     const handle = peelHandle(specimen);
@@ -686,14 +689,22 @@ export function createRenderer(canvas, { debug = false, reducedMotion = false } 
       ctx.translate(clamp(pose.target.x - pose.anchor.x, -100, 100) * pose.load * 0.027,
         clamp(pose.target.y - pose.anchor.y, -100, 100) * pose.load * 0.027);
     }
-    ctx.drawImage(body, 0, 0, BOARD.width, BOARD.height);
-    const ranges = drawSeam(ctx, specimen, lobes);
+    // Keep widening incision lips inside the illustrated silhouette. A free flap
+    // and a lifted blister are drawn separately so they can cross the rim.
+    tissueCtx.clearRect(0, 0, BOARD.width, BOARD.height);
+    tissueCtx.drawImage(body, 0, 0, BOARD.width, BOARD.height);
+    tissueCtx.save();
+    tissueCtx.globalCompositeOperation = 'source-atop';
+    const ranges = drawSeam(tissueCtx, specimen, lobes);
     let pulsing = false;
-    drawOpening(ctx, specimen, ranges, pose, gesture, grain, workingBlisters
-      ? () => { pulsing = drawBlisters(ctx, harvest, gesture, time, reducedMotion, debug, failure); }
+    drawOpening(tissueCtx, specimen, ranges, pose, gesture, grain, workingBlisters
+      ? () => { pulsing = drawBlisters(tissueCtx, harvest, gesture, time, reducedMotion, debug, failure); }
       : null);
-    if (!finished && ranges.length) drawFlap(ctx, specimen, ranges, pose);
-    if (!workingBlisters) drawContact(ctx, gesture, seam);
+    if (!workingBlisters) drawContact(tissueCtx, gesture, seam);
+    tissueCtx.restore();
+    ctx.drawImage(shadow, 0, 0, BOARD.width, BOARD.height);
+    ctx.drawImage(anatomy, 0, 0, BOARD.width, BOARD.height);
+    if (!finished && ranges.length) drawFlap(ctx, specimen, ranges, pose, fibers);
     ctx.restore();
     if (workingBlisters) drawLiftedBlisters(ctx, harvest, gesture, failure?.frozenAt ?? time, reducedMotion);
     if (failure) drawRuptureGas(ctx, harvest.pocket, failure);

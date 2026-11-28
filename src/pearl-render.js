@@ -1,6 +1,13 @@
 import { gradient, oval, stroke } from './canvas.js';
 import { mix, randomFrom } from './geometry.js';
 import { COATING_PATCHES } from './harvest.js';
+import { loadIllustration } from './illustrations.js';
+
+let inclusions;
+
+export function loadPearlIllustration(onLoad) {
+  inclusions = loadIllustration('pearl-inclusions', onLoad);
+}
 
 const styles = {
   honey: {
@@ -60,6 +67,14 @@ function drawFaces(ctx, style, rotation, light) {
 
 function drawInclusions(ctx, style, pattern, light) {
   const random = randomFrom(pattern);
+  if (inclusions?.naturalWidth) {
+    ctx.save();
+    ctx.rotate((pattern % 91) * Math.PI / 45);
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.globalAlpha = light ? 0.76 : 0.58;
+    ctx.drawImage(inclusions, -43, -43, 86, 86);
+    ctx.restore();
+  }
   ctx.save();
   ctx.translate(mix(-12, 11, random()), mix(-4, 13, random()));
   ctx.rotate(mix(-0.9, 0.7, random()));
@@ -187,4 +202,11 @@ export function drawPearlThumbnail(canvas, pearl, pattern) {
   const ctx = canvas.getContext('2d');
   ctx.scale(canvas.width / 84, canvas.height / 84);
   drawCrystal(ctx, { x: 42, y: 39 }, { color: pearl.color, pattern, rotation: 0, scale: pearl.scale, light: true });
+}
+
+export function drawPearlAppraisal(canvas, harvest) {
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(canvas.width / 136, 0, 0, canvas.height / 120, 0, 0);
+  ctx.clearRect(0, 0, 136, 120);
+  drawPearl(ctx, harvest, { x: 66, y: 56 }, 1.56);
 }

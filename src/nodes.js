@@ -12,7 +12,7 @@ export const NODES = [
     name: 'Broad common node',
     rarity: 'Common',
     pearl: { size: 'Large', diameter: 25, amberDepth: 74, clarity: 96, scale: 1, color: 'honey' },
-    shell: { width: 1, height: 1, colors: ['#d9c5a9', '#bb9e80', '#8b6952'] },
+    shell: { art: 'broad', width: 1, height: 1, colors: ['#d7bba4', '#bd9a88', '#92775e'] },
     timing: { cycle: 2700, slack: 1200, stagger: 280 },
     foldContrast: 1,
     blisters: teachingLayout,
@@ -22,7 +22,7 @@ export const NODES = [
     name: 'Small common node',
     rarity: 'Common',
     pearl: { size: 'Small', diameter: 17, amberDepth: 67, clarity: 92, scale: 0.79, color: 'cloud' },
-    shell: { width: 0.87, height: 0.84, colors: ['#cbb1a0', '#a28073', '#77584f'] },
+    shell: { art: 'small', width: 0.87, height: 0.84, colors: ['#cbb1a0', '#a28073', '#77584f'] },
     timing: { cycle: 2850, slack: 1080, stagger: 350 },
     foldContrast: 0.95,
     blisters: [
@@ -38,7 +38,7 @@ export const NODES = [
     name: 'Rare node',
     rarity: 'Rare',
     pearl: { size: 'Large', diameter: 27, amberDepth: 91, clarity: 99, scale: 1.10, color: 'violet' },
-    shell: { width: 0.94, height: 1.045, colors: ['#d6cfb8', '#a5a98a', '#6b745f'] },
+    shell: { art: 'rare', width: 1, height: 1.045, colors: ['#d6cfb8', '#a5a98a', '#6b745f'] },
     timing: { cycle: 2420, slack: 600, stagger: 435 },
     foldContrast: 0.75,
     blisters: [

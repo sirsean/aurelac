@@ -160,16 +160,8 @@ function drawPearlResidue(ctx, { x, y }, melt) {
 
 export function drawBlisters(ctx, harvest, gesture, time, reducedMotion, debug, failure) {
   const { x, y } = harvest.pocket;
-  ctx.fillStyle = gradient(ctx, x - 6, y - 4, 117, [[0, '#85523c'], [0.54, '#644231'], [1, '#3c2a26']]);
+  ctx.fillStyle = gradient(ctx, x - 6, y - 4, 117, [[0, '#35232285'], [0.54, '#462f2a55'], [1, '#3c2a2670']]);
   ctx.fillRect(0, 0, BOARD.width, BOARD.height);
-  for (const direction of [-1, 1]) {
-    for (let index = 0; index < 7; index++) {
-      const seam = new Path2D();
-      seam.moveTo(x - 65 + index * 20, y + direction * 65);
-      seam.quadraticCurveTo(x - 46 + index * 13, y + direction * 32, x - 24 + index * 8, y + direction * 12);
-      stroke(ctx, seam, '#d495704b', 1.45);
-    }
-  }
 
   const opened = harvest.blisters.filter(({ removed }) => removed).length;
   const revealed = (opened + (gesture?.preview ? 0.44 : 0)) / harvest.blisters.length;
@@ -211,21 +203,25 @@ function drawCase(ctx, closed, scale, supported) {
   const { x, y } = CASE_CENTER;
   ctx.save();
   ctx.translate(x, y);
-  const body = new Path2D();
-  body.roundRect(-51, -54, 102, 108, 14);
+  const body = new Path2D('M-43-54H43L52-45V45L43 54H-43L-52 45V-45Z');
   ctx.translate(3, 5);
   ctx.fillStyle = '#29302765';
   ctx.fill(body);
   ctx.translate(-3, -5);
-  ctx.fillStyle = '#34392d';
+  ctx.fillStyle = '#8b8167';
   ctx.fill(body);
-  stroke(ctx, body, '#272a22', 2.4);
+  stroke(ctx, body, '#302c24', 2.5);
 
-  const inset = new Path2D();
-  inset.roundRect(-43, -46, 86, 92, 10);
-  ctx.fillStyle = closed ? '#59624e' : '#55594b';
+  const inset = new Path2D('M-36-45H36L43-38V38L36 45H-36L-43 38V-38Z');
+  ctx.fillStyle = closed ? '#8c8b72' : '#515348';
   ctx.fill(inset);
-  stroke(ctx, inset, '#9a9b7a', 1.2);
+  stroke(ctx, inset, '#c0ad83', 1.4);
+  for (const side of [-1, 1]) {
+    for (const y of [-36, 36]) {
+      oval(ctx, side * 47, y, 1.8, 1.8, '#343027');
+      span(ctx, point(side * 44, y + 4), point(side * 49, y + 4), '#c4b39291', 0.9);
+    }
+  }
   if (!closed) {
     const recess = Math.max(27, 32 * scale);
     oval(ctx, 0, supported ? 1 : 0, recess, recess, gradient(ctx, -3, -10, 55, [
@@ -235,7 +231,11 @@ function drawCase(ctx, closed, scale, supported) {
     rim.arc(0, 0, recess + 2, 0, circle);
     stroke(ctx, rim, supported ? '#d0c39c' : '#a6a585ad', supported ? 2.3 : 2);
   }
-  span(ctx, point(-8, 48), point(8, 48), '#b6a882', 3);
+  const latch = new Path2D('M-9 46H9V55H-9Z');
+  ctx.fillStyle = '#c9b38c';
+  ctx.fill(latch);
+  stroke(ctx, latch, '#3c362b', 1.3);
+  span(ctx, point(-5, 50), point(5, 50), '#635a47', 1);
   ctx.restore();
 }
 

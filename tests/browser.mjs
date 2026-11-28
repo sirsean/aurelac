@@ -77,7 +77,7 @@ async function expectSplash(page, location = pinkSurface(0.5), name = 'diffuser'
 }
 
 async function expectCleanLobe(page) {
-  // The detached curl should leave the work surface after the release animation.
+  // The rose membrane is cooler than the waxy shell and the exposed carrom lobe.
   await page.waitForFunction(() => {
     const canvas = document.querySelector('#specimen');
     const frame = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
@@ -85,7 +85,7 @@ async function expectCleanLobe(page) {
       const red = frame[index];
       const green = frame[index + 1];
       const blue = frame[index + 2];
-      if (red > 140 && red - green > 36 && Math.abs(green - blue) < 13) return false;
+      if (red > 140 && red - green > 35 && blue - green > 9) return false;
     }
     return true;
   }, undefined, { timeout: 2000 });
@@ -341,6 +341,8 @@ try {
   await screenshot(page, 'desktop-intact');
   await page.getByRole('button', { name: 'Field guide' }).click();
   assert.ok(await page.getByRole('dialog').isVisible());
+  await page.waitForFunction(() => [...document.querySelectorAll('.guide-plates img')].every((image) => image.naturalWidth));
+  await screenshot(page, 'desktop-guide');
   await page.getByRole('button', { name: 'Close' }).click();
   assert.ok(await page.getByRole('dialog').isHidden());
 
@@ -385,7 +387,7 @@ try {
   await expectCollection(page, 1);
 
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.getByRole('button', { name: 'Reset node' }).click();
+  await page.getByRole('button', { name: 'New harvest' }).click();
   await originalAnatomy(page);
   await checkFit(page);
   await expectIntact(page);

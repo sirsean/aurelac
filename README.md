@@ -1,6 +1,6 @@
 # Aurelac
 
-A portrait harvesting game set on Bakhroma Green. Prospectors extract **root pearls** from beneath a tethered husk, a pink membrane, and orange carrom blisters. A harvest runs from the first incision to the case appraisal.
+A portrait harvesting game set on Bakhroma Green. Prospectors extract **root pearls** from beneath a waxy husk, a pink membrane, and orange carrom blisters. A harvest runs from the first incision to the case appraisal.
 
 ## Run the bench
 
@@ -26,6 +26,12 @@ While the dev or preview server is running, use `npm run test:browser` to exerci
 - Optional tool feedback synthesizes short material sounds and uses the browser vibration API where available. [feedback.js](src/feedback.js)
 
 The source pages define the milestone gates, the inked specimen art, and the in-world terminology and order of operations. [Gameplay specification](https://chatgpt.com/space/page_6c29719eb03c81918cc830afdc78cc83) · [Art direction](https://chatgpt.com/space/page_963f32e48dd08191b1b68d933026e251) · [Prospecting guide](https://chatgpt.com/space/page_4b477d5814148191b38d358d447f4819)
+
+## Field manual artwork
+
+The generated WebP illustrations live in [public/art](public/art). Each husk is a transparent, tightly cropped plate selected by the node profile. The canvas centers it over the shared work area, draws the live incision and tissue inside the husk silhouette, and lets detached pieces travel over the bench. Check the original crease and several generated layouts on all three nodes when replacing a husk. The raw material textures sit under the live wetness, blister, coating, and damage rendering.
+
+The guide uses the nest cutaway and broad husk. The appraisal uses the case line drawing and renders the actual pearl from the run, including its color, inclusions, and surface damage. The fonts and their license are bundled in [public/fonts](public/fonts).
 
 ## Deploy to Cloudflare
 
