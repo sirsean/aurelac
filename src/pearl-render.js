@@ -41,6 +41,8 @@ const faces = [
   { path: new Path2D('M-12-7 4 0 -4 18 -7 35 -30 26 -35 5Z'), normal: 2.55, x: -28, y: 8 },
 ];
 const goop = new Path2D('M-1 .1C-1.1-.36-.66-.4-.59-.75C-.33-1.16.17-.79.4-.91C.86-.94.77-.46 1-.23C1.08.07.76.26.76.52C.67.97.31.77.09.93C-.21 1.02-.38.63-.62.71C-.97.67-.84.32-1 .1Z');
+const chip = new Path2D('M23-1 36-8 35 9 29 8Z');
+const fracture = new Path2D('M23-1 19 3 15 1M23-1 29 8 34 9');
 
 export function pearlColorName(pearl) {
   return styles[pearl.color].name;
@@ -132,7 +134,7 @@ function drawCoating(ctx, coating, stripped) {
   }
 }
 
-function drawCrystal(ctx, position, { color, pattern, rotation, scale, light, coating, scars = [], failure }) {
+function drawCrystal(ctx, position, { color, pattern, rotation, scale, light, coating, scars = [], chipAngle, failure }) {
   const melt = failure?.melt ?? 0;
   const stripped = failure?.stripped ?? 0;
   if (scale <= 0.02 || melt >= 1) return;
@@ -170,6 +172,15 @@ function drawCrystal(ctx, position, { color, pattern, rotation, scale, light, co
     ]), angle + Math.PI / 2);
   }
   ctx.globalAlpha = 1;
+  if (Number.isFinite(chipAngle)) {
+    ctx.save();
+    ctx.rotate(chipAngle);
+    ctx.fillStyle = style.ink;
+    ctx.fill(chip);
+    ctx.globalAlpha = 0.75;
+    stroke(ctx, fracture, style.flash, 1.2);
+    ctx.restore();
+  }
   if (coating) drawCoating(ctx, coating, stripped);
   if (melt) {
     ctx.fillStyle = `rgba(52, 36, 26, ${0.86 * melt})`;
@@ -198,15 +209,18 @@ export function drawPearl(ctx, harvest, position, scale = 1, failure) {
   });
 }
 
-export function drawPearlThumbnail(canvas, pearl, pattern) {
+export function drawRecordedPearl(canvas, pearl, appraisal, enlarged = false) {
   const ctx = canvas.getContext('2d');
-  ctx.scale(canvas.width / 84, canvas.height / 84);
-  drawCrystal(ctx, { x: 42, y: 39 }, { color: pearl.color, pattern, rotation: 0, scale: pearl.scale, light: true });
-}
-
-export function drawPearlAppraisal(canvas, harvest) {
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(canvas.width / 136, 0, 0, canvas.height / 120, 0, 0);
-  ctx.clearRect(0, 0, 136, 120);
-  drawPearl(ctx, harvest, { x: 66, y: 56 }, 1.56);
+  const width = enlarged ? 136 : 84;
+  const height = enlarged ? 120 : 84;
+  ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  drawCrystal(ctx, { x: width / 2, y: height / 2 - 4 }, {
+    ...appraisal.surface,
+    color: pearl.color,
+    pattern: appraisal.pattern ?? 0,
+    rotation: appraisal.surface?.rotation ?? 0,
+    scale: (appraisal.diameter / 25) * (enlarged ? 1.56 : 1),
+    light: true,
+  });
 }

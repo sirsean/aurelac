@@ -4,6 +4,9 @@ import { CASE_CENTER, PEARL_CENTER, RUPTURE_DURATION, blisterFold, blisterPose, 
 import { drawPearl } from './pearl-render.js';
 
 const circle = 2 * Math.PI;
+const blisterSkin = new Path2D('M-17 0C-18-4-12-10-6-11C-1-14 8-12 11-9C18-7 18 0 16 4C13 10 8 11 3 11C-1 13-8 13-12 8C-15 7-18 4-17 0Z');
+const blisterRidges = new Path2D('M-12 4Q-12-4-7-8M-9 7Q-9-3-3-8M9-6Q15 1 8 7M6-4Q11 1 5 7');
+const blisterRoots = new Path2D('M-8 6Q-13 11-25 11M-2 8Q-12 16-20 15M5 8Q9 14 22 12M11 4Q19 9 26 4M-10-5Q-17-7-23-4');
 
 function span(ctx, a, b, color, width) {
   const line = new Path2D();
@@ -18,18 +21,29 @@ function drawBlister(ctx, blister, time, reducedMotion, detached = false) {
   const open = readyToLift(blister);
   const pressure = reducedMotion || open || detached ? 0 : swell;
   const slack = settled ? mix(0.52, 1, clamp(slackLeft / 155)) : 0;
-  const length = 17 + pressure * 3.1;
-  const width = 12 + pressure * 4.5;
   const angle = Math.atan2(axis.y, axis.x);
-  oval(ctx, center.x + (open ? 3 : 1), center.y + 3, length + 1, width + 1, '#352421aa', angle);
-  const color = gradient(ctx, center.x - 5, center.y - 8, 27, [
-    [0, settled || detached ? '#edac74' : '#d77d59'], [0.6, '#b36e47'], [1, '#6b3b32'],
+  ctx.save();
+  ctx.translate(center.x, center.y);
+  ctx.rotate(angle);
+  if (!detached) {
+    stroke(ctx, blisterRoots, '#623424b8', 2.6);
+    ctx.save();
+    ctx.translate(0, -1);
+    stroke(ctx, blisterRoots, '#e3a17185', 1.05);
+    ctx.restore();
+  }
+  ctx.scale(1 + pressure * 0.15, 1 + pressure * 0.43);
+  oval(ctx, 1, open || detached ? 4 : 2, 17, 11, '#41282186');
+  ctx.fillStyle = gradient(ctx, -7, -7, 28, [
+    [0, settled || detached ? '#e8ae7b' : '#d98d68'],
+    [0.53, '#b87550'], [0.82, '#8b4734'], [1, '#603129'],
   ]);
-  oval(ctx, center.x, center.y, length, width, color, angle);
-  const ridge = new Path2D();
-  ridge.moveTo(center.x - 8, center.y - 3);
-  ridge.quadraticCurveTo(center.x - 7, center.y - 11, center.x + 3, center.y - 9);
-  stroke(ctx, ridge, '#ffe0a7a8', 1.4);
+  ctx.fill(blisterSkin);
+  stroke(ctx, blisterSkin, '#613d2eba', 1.05);
+  stroke(ctx, blisterRidges, '#6f463868', 0.9);
+  ctx.translate(0.7, -0.9);
+  stroke(ctx, blisterRidges, '#f8cc9d7a', 0.7);
+  ctx.restore();
 
   if (!settled && !open && !detached) {
     span(ctx, blisterFold(blister, 0.06), blisterFold(blister, 0.94), '#7b4937b6', 1.15);
@@ -158,7 +172,7 @@ function drawPearlResidue(ctx, { x, y }, melt) {
   ctx.restore();
 }
 
-export function drawBlisters(ctx, harvest, gesture, time, reducedMotion, debug, failure) {
+export function drawBlisters(ctx, harvest, gesture, time, reducedMotion, debug, failure, transfer) {
   const { x, y } = harvest.pocket;
   ctx.fillStyle = gradient(ctx, x - 6, y - 4, 117, [[0, '#35232285'], [0.54, '#462f2a55'], [1, '#3c2a2670']]);
   ctx.fillRect(0, 0, BOARD.width, BOARD.height);
@@ -166,7 +180,7 @@ export function drawBlisters(ctx, harvest, gesture, time, reducedMotion, debug, 
   const opened = harvest.blisters.filter(({ removed }) => removed).length;
   const revealed = (opened + (gesture?.preview ? 0.44 : 0)) / harvest.blisters.length;
   const amount = failure ? mix(revealed, 0.94, failure.slump) : revealed;
-  if (amount > 0) {
+  if (amount > 0 && !transfer) {
     ctx.save();
     ctx.beginPath();
     ctx.ellipse(x + 7 * (1 - amount), y - 4, 12 + amount * 30, 10 + amount * 32, 0.28, 0, circle);
@@ -239,7 +253,7 @@ function drawCase(ctx, closed, scale, supported) {
   ctx.restore();
 }
 
-export function drawPearlBench(ctx, harvest, gesture) {
+export function drawPearlBench(ctx, harvest, gesture, transfer = 0) {
   if (harvest.light) {
     oval(ctx, PEARL_CENTER.x, PEARL_CENTER.y, 106, 90,
       gradient(ctx, PEARL_CENTER.x, PEARL_CENTER.y, 110, [[0, '#fff0b666'], [1, '#ffebaa00']]));
@@ -247,10 +261,15 @@ export function drawPearlBench(ctx, harvest, gesture) {
 
   const held = gesture?.tool === 'case' ? gesture.preview : null;
   const supported = held ? casePlacement(held) === 'seated' : harvest.placement === 'seated';
+  ctx.save();
+  ctx.globalAlpha = transfer || 1;
   drawCase(ctx, harvest.stage === 'stored', harvest.pearl.scale, supported);
-  const location = harvest.stage === 'stored' ? PEARL_CENTER
+  ctx.restore();
+  const location = transfer ? between(harvest.pocket, PEARL_CENTER, transfer)
+    : harvest.stage === 'stored' ? PEARL_CENTER
     : held && supported ? between(held, CASE_CENTER, 0.78) : held ?? harvest.pearl.position;
-  drawPearl(ctx, harvest, location);
+  if (transfer) location.y -= Math.sin(Math.PI * transfer) * 9;
+  drawPearl(ctx, harvest, location, transfer ? mix(0.82, 1, transfer) : 1);
 
   if (harvest.stage === 'pearl' && harvest.placement === 'rim' && !gesture?.preview) {
     const { x, y } = location;

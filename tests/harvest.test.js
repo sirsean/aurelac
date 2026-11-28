@@ -261,6 +261,8 @@ test('acid clouding stays on its side and can be inspected once the coating is c
   assert.equal(result.amberDepth, COMMON_PEARL.amberDepth);
   assert.ok(result.clarity < COMMON_PEARL.clarity);
   assert.match(result.observation, /Acid clouding/);
+  assert.equal(result.surface.rotation, harvest.pearl.rotation);
+  assert.deepEqual(result.surface.scars, [{ angle: scar.angle }]);
 });
 
 test('forcing a swollen seam can ruin the root pearl and records the tray loss', () => {
@@ -311,4 +313,6 @@ test('the case can be re-seated or closed on the rim with a chip penalty', () =>
   const result = storeHarvest(harvest);
   assert.match(result.observation, /Chipped/);
   assert.match(result.observation, /Coating remains/);
+  assert.equal(result.surface.chipAngle, 0);
+  assert.equal(result.surface.coating[0].amount, 1);
 });

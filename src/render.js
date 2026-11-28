@@ -9,6 +9,8 @@ import { loadPearlIllustration } from './pearl-render.js';
 import { STONE } from './blade.js';
 import { exposed, peelFront, peelHandle } from './specimen.js';
 
+export const PEARL_REVEAL_DURATION = 960;
+
 const shell = new Path2D(
   'M66 139C64 124 73 108 78 97C79 81 92 73 101 69C109 54 126 53 142 58C157 49 178 51 192 62C207 59 220 64 231 72C247 72 256 78 264 91C276 91 284 98 290 109C305 115 310 126 310 145C327 157 326 171 327 187C346 203 344 220 338 235C346 249 336 269 324 276C325 290 311 303 300 307C295 323 276 328 261 330C251 345 230 348 218 342C205 354 184 352 169 342C148 347 134 336 127 326C109 330 91 317 88 300C72 295 62 282 63 263C50 251 49 233 58 218C47 204 49 188 57 177C47 161 54 148 66 139Z',
 );
@@ -156,18 +158,27 @@ function createTrayLayer() {
   return layer;
 }
 
-function cavityPath(seam, range) {
+function cavityRim(seam, range) {
   const top = [];
   const bottom = [];
   for (let index = range.start; index <= range.end; index++) {
-    top.push(openingLip(seam, range, index, -1));
-    bottom.unshift(openingLip(seam, range, index, 1));
+    const taper = Math.sin(Math.PI * (index - range.start) / (range.end - range.start));
+    const { normal } = seam[index];
+    const upperLip = openingLip(seam, range, index, -1);
+    const lowerLip = openingLip(seam, range, index, 1);
+    // Keep the playable opening geometry underneath this shallow torn edge.
+    const upperGrain = taper * (2.1 * Math.sin(index * 0.66) + 0.9 * Math.cos(index * 1.91));
+    const lowerGrain = taper * (2.9 * Math.cos(index * 0.52) + Math.sin(index * 1.73));
+    top.push(point(upperLip.x + normal.x * upperGrain, upperLip.y + normal.y * upperGrain));
+    bottom.push(point(lowerLip.x + normal.x * lowerGrain, lowerLip.y + normal.y * lowerGrain));
   }
   const path = new Path2D();
+  const lip = new Path2D();
   smoothLine(path, top);
-  smoothLine(path, bottom, true);
+  smoothLine(lip, bottom);
+  smoothLine(path, bottom.reverse(), true);
   path.closePath();
-  return path;
+  return { path, lip };
 }
 
 function createLobeLayer(image) {
@@ -279,29 +290,31 @@ function distanceSquared(a, b) {
 function drawWetness(ctx, specimen, anchors) {
   for (const [index, attachment] of specimen.attachments.entries()) {
     if (attachment.state !== 'attached' || attachment.wetness <= 0) continue;
-    const { x, y } = anchors[index];
-    const wash = ctx.createRadialGradient(x, y + 6, 1, x, y + 6, 27);
-    wash.addColorStop(0, '#713d4392');
-    wash.addColorStop(1, '#713d4300');
-    ctx.globalAlpha = attachment.wetness * 0.67;
+    const { x, y, direction } = anchors[index];
+    const { wetness } = attachment;
+    const reach = mix(6, 32, Math.sqrt(wetness));
+    ctx.save();
+    ctx.translate(x + direction.x * 4, y + 6);
+    ctx.rotate(Math.atan2(direction.y, direction.x));
+    ctx.scale(1, 0.69);
+    const wash = ctx.createRadialGradient(0, 0, 1, 0, 0, reach);
+    wash.addColorStop(0, '#804153aa');
+    wash.addColorStop(0.52, '#7d425070');
+    wash.addColorStop(1, '#7d425000');
+    ctx.globalAlpha = wetness;
     ctx.fillStyle = wash;
-    ctx.fillRect(x - 27, y - 21, 54, 54);
+    ctx.fillRect(-reach, -reach, reach * 2, reach * 2);
 
-    const gleam = clamp((attachment.wetness - TUNING.minimumWetness) / (1 - TUNING.minimumWetness));
-    if (gleam && index % 2 === 0) {
-      const glints = new Path2D();
-      const length = index % 3 === 0 ? 17 : 9;
-      glints.moveTo(x - 4, y + 6);
-      glints.quadraticCurveTo(x + 3, y + 4, x + length * (0.45 + 0.55 * gleam), y + 8);
-      if (index % 3 === 0) {
-        glints.moveTo(x + 4, y + 14);
-        glints.lineTo(x + 5.7, y + 14.8);
-      }
-      ctx.globalAlpha = gleam;
-      line(ctx, glints, '#ffdbc7eb', 2.6);
+    if (index % 2 === 0) {
+      const glint = new Path2D();
+      const length = reach * (index % 3 === 0 ? 0.72 : 0.47);
+      glint.moveTo(-length * 0.58, 0);
+      glint.quadraticCurveTo(0, -3.8 * wetness, length * 0.42, 0);
+      ctx.globalAlpha = wetness ** 1.8;
+      line(ctx, glint, '#ffe3d2', 1.6 + wetness * 1.8);
     }
+    ctx.restore();
   }
-  ctx.globalAlpha = 1;
 }
 
 function drawDiffuserContact(ctx, gesture) {
@@ -335,10 +348,10 @@ function drawFlap(ctx, specimen, ranges, pose, fibers) {
   const dy = tip.y - base.y;
   const direction = Math.atan2(attachment.direction.y, Math.abs(attachment.direction.x));
   const turn = clamp(Math.atan2(dy, dx) - direction, -0.48, 0.48);
-  const angle = direction + turn;
-  const length = Math.max(8, dx * Math.cos(angle) + dy * Math.sin(angle));
-  const width = mix((7 + 7 * wet) * (0.6 + 0.1 * attachment.size), 19, tension);
-  const rim = mix(3, 10, wet);
+  const angle = direction + turn * (1 - bunch * 0.65);
+  const length = Math.max(8, dx * Math.cos(angle) + dy * Math.sin(angle) - bunch * 7);
+  const width = mix((7 + 7 * wet) * (0.6 + 0.1 * attachment.size), 19, tension) + 4 * bunch;
+  const rim = mix(5, 14, wet) * (1 - 0.55 * bunch);
 
   ctx.save();
   ctx.translate(base.x, base.y);
@@ -346,15 +359,16 @@ function drawFlap(ctx, specimen, ranges, pose, fibers) {
   ctx.rotate(angle);
 
   const flap = new Path2D();
-  flap.moveTo(-8, -3);
-  flap.bezierCurveTo(length * 0.22, -width * 0.9, length * 0.68, -width * 1.21, length, -width);
-  flap.bezierCurveTo(length + rim, -width * 0.93, length + rim + 3, width * 0.45, length, width * 0.7);
-  flap.bezierCurveTo(length * 0.69, width * 0.94, length * 0.24, width * 0.54, -8, 3);
+  flap.moveTo(-9, -3);
+  flap.bezierCurveTo(length * 0.18, -width * 0.28, length * 0.57, -width, length, -width);
+  flap.bezierCurveTo(length + rim * 0.45, -width * 1.02, length + rim, -width * 0.6, length + rim, -width * 0.12);
+  flap.bezierCurveTo(length + rim * 0.75, width * 0.3, length * 0.71, width * 0.88, length * 0.51, width * 0.61);
+  flap.quadraticCurveTo(length * 0.22, width * 0.39, -9, 3);
   flap.closePath();
 
   ctx.save();
-  ctx.translate(3, 5);
-  fill(ctx, flap, '#3d251d62');
+  ctx.translate(1, 4 + wet * 3);
+  fill(ctx, flap, '#3d251d82');
   ctx.restore();
   fill(ctx, flap, radial(ctx, length - 5, -width / 2, Math.max(29, length * 0.85), materials.membrane));
   if (fibers.naturalWidth) {
@@ -365,48 +379,43 @@ function drawFlap(ctx, specimen, ranges, pose, fibers) {
   }
   line(ctx, flap, '#67423c', 1.18);
 
-  for (const crease of [-0.55, -0.14, 0.25]) {
+  for (const crease of [-0.67, -0.16, 0.27]) {
     const fold = new Path2D();
     fold.moveTo(-3, crease * 4);
-    fold.quadraticCurveTo(length * 0.47, crease * width - 3, length - rim * 0.5, crease * width);
-    line(ctx, fold, '#774b4498', 0.85);
+    fold.quadraticCurveTo(length * 0.39, crease * width - 1, length * 0.90, crease * width);
+    line(ctx, fold, '#774349ba', 0.9 + tension * 0.65);
   }
 
   if (bunch > 0) {
     const wrinkles = new Path2D();
-    for (const mark of [0, 1, 2]) {
-      const x = -9 + mark * mix(6, 3, bunch);
-      const depth = (9 + 7 * bunch) * (1 - mark * 0.14);
-      wrinkles.moveTo(x + 2, -depth);
-      wrinkles.quadraticCurveTo(x - 4, -2, x + 2, depth);
+    for (const mark of [0, 1, 2, 3]) {
+      const x = -12 + mark * mix(9, 5, bunch);
+      const depth = (10 + 10 * bunch) * (1 - mark * 0.09);
+      wrinkles.moveTo(x + 4, -depth);
+      wrinkles.quadraticCurveTo(x - 6, -2, x + 3, depth);
     }
     ctx.globalAlpha = bunch;
-    line(ctx, wrinkles, '#633934', 2.5);
+    line(ctx, wrinkles, '#533035', 3.4);
     ctx.save();
     ctx.translate(-1.8, -0.3);
-    line(ctx, wrinkles, '#ffc5a8', 1.35);
+    line(ctx, wrinkles, '#ffc5ad', 1.8);
     ctx.restore();
     ctx.globalAlpha = 1;
   }
 
-  // The dark underside opens at the free end. Its bright rim follows the grip point.
+  // The free end overhangs the grip point, with the darker underside facing the pull.
   const underside = new Path2D();
-  underside.moveTo(length - rim * 0.5, -width * 0.74);
-  underside.bezierCurveTo(length + rim * 0.8, -width * 0.72, length + rim * 0.82, width * 0.34, length, width * 0.57);
-  underside.quadraticCurveTo(length + rim * 0.22, -width * 0.18, length - rim * 0.5, -width * 0.74);
-  fill(ctx, underside, '#713e3c');
+  underside.moveTo(length - rim * 0.3, -width * 0.71);
+  underside.quadraticCurveTo(length + rim * 0.62, -width * 0.96, length + rim, -width * 0.12);
+  underside.quadraticCurveTo(length + rim * 0.65, width * 0.23, length - rim * 0.76, width * 0.53);
+  underside.quadraticCurveTo(length + rim * 0.04, -width * 0.13, length - rim * 0.3, -width * 0.71);
+  fill(ctx, underside, '#66353e');
   const edge = new Path2D();
-  edge.moveTo(length - rim * 0.65, -width * 0.92);
-  edge.bezierCurveTo(length + rim, -width, length + rim * 1.2, width * 0.22, length, width * 0.64);
-  line(ctx, edge, wet >= TUNING.minimumWetness ? '#ffe1ca' : '#d19584', 0.85 + wet * 1.45);
-  const gleam = clamp((wet - TUNING.minimumWetness) / (1 - TUNING.minimumWetness));
-  if (gleam) {
-    const sheen = new Path2D();
-    sheen.moveTo(length * 0.24, -width * 0.44);
-    sheen.quadraticCurveTo(length * 0.54, -width * 0.83, length - rim * 0.55, -width * 0.75);
-    ctx.globalAlpha = gleam;
-    line(ctx, sheen, '#ffead4', 2.2);
-  }
+  edge.moveTo(length * 0.55, -width * 0.72);
+  edge.quadraticCurveTo(length + rim * 0.63, -width * 1.34, length + rim, -width * 0.12);
+  line(ctx, edge, '#dfa0a0', 0.95);
+  ctx.globalAlpha = wet ** 1.7;
+  line(ctx, edge, '#fff0d6', 1.2 + wet * 1.75);
   ctx.restore();
 
   if (pose?.catch && tension > 0.15) {
@@ -478,12 +487,11 @@ function drawSeam(ctx, specimen, lobes) {
   line(ctx, lip, '#fbe6c4b0', 4.2);
   line(ctx, lip, '#51362e', 1.95);
 
-  const ranges = openings(specimen.cut);
+  const ranges = openings(specimen.cut).map((range) => ({ ...range, ...cavityRim(seam, range) }));
   for (const range of ranges) {
-    const cavity = cavityPath(seam, range);
-    fill(ctx, cavity, radial(ctx, 215, 171, 135, ['#785542', '#52382e', '#312322']));
+    fill(ctx, range.path, radial(ctx, 215, 171, 135, ['#785542', '#52382e', '#312322']));
     ctx.save();
-    ctx.clip(cavity);
+    ctx.clip(range.path);
     ctx.drawImage(lobes, 0, -1, BOARD.width, BOARD.height);
     ctx.restore();
   }
@@ -491,31 +499,21 @@ function drawSeam(ctx, specimen, lobes) {
 }
 
 function drawOpening(ctx, specimen, ranges, pose, gesture, grain, drawInterior) {
-  const { seam } = layoutFor(specimen);
-  for (const range of ranges) {
-    const cavity = cavityPath(seam, range);
+  for (const { path, lip } of ranges) {
     ctx.save();
-    ctx.clip(cavity);
+    ctx.clip(path);
     drawInterior?.();
     drawMembrane(ctx, specimen, pose, grain);
     drawDamage(ctx, specimen);
     drawDiffuserContact(ctx, gesture);
-    line(ctx, cavity, '#402c2440', 7);
+    line(ctx, path, '#46261f65', 10);
+    line(ctx, lip, '#af664e73', 5.8);
     ctx.restore();
-    line(ctx, cavity, '#4c362e', 2.2);
-
-    const guard = [];
-    for (let index = range.start + 1; index < range.end; index++) {
-      guard.push(openingLip(seam, range, index, 1));
-    }
-    if (guard.length > 1) {
-      const light = new Path2D();
-      smoothLine(light, guard);
-      ctx.save();
-      ctx.translate(0, 3.2);
-      line(ctx, light, '#f9dec1a1', 1.05);
-      ctx.restore();
-    }
+    line(ctx, path, '#4f352bd9', 1.6);
+    ctx.save();
+    ctx.translate(0, 2.2);
+    line(ctx, lip, '#ffe0bd9b', 1.05);
+    ctx.restore();
   }
 }
 
@@ -632,7 +630,7 @@ export function createRenderer(canvas, { debug = false, reducedMotion = false, o
   let recoil = null;
   let release = null;
 
-  function draw(specimen, harvest, gesture, time, tool) {
+  function draw(specimen, harvest, gesture, time, tool, revealStart) {
     if (!body || seed !== specimen.seed) {
       seed = specimen.seed;
       const appearance = nodeFor(seed).shell;
@@ -679,11 +677,16 @@ export function createRenderer(canvas, { debug = false, reducedMotion = false, o
     ctx.lineJoin = 'round';
     ctx.drawImage(tray, 0, 0, BOARD.width, BOARD.height);
     const failure = harvest.rupture ? rupturePose(harvest, time, reducedMotion) : null;
-    if (!failure && (harvest.stage === 'pearl' || harvest.stage === 'stored')) {
+    const revealing = revealStart !== null;
+    if (!failure && !revealing && (harvest.stage === 'pearl' || harvest.stage === 'stored')) {
       drawPearlBench(ctx, harvest, gesture);
       return splash.draw(ctx, time);
     }
-    const workingBlisters = harvest.stage === 'blisters' || failure;
+    const travel = revealing ? clamp((time - revealStart - 410) / (PEARL_REVEAL_DURATION - 410)) : 0;
+    const transfer = travel * travel * (3 - 2 * travel);
+    const workingBlisters = harvest.stage === 'blisters' || failure || revealing;
+    ctx.save();
+    ctx.globalAlpha = 1 - transfer;
     ctx.save();
     if (pose && !pose.pinned && !reducedMotion) {
       ctx.translate(clamp(pose.target.x - pose.anchor.x, -100, 100) * pose.load * 0.027,
@@ -698,7 +701,7 @@ export function createRenderer(canvas, { debug = false, reducedMotion = false, o
     const ranges = drawSeam(tissueCtx, specimen, lobes);
     let pulsing = false;
     drawOpening(tissueCtx, specimen, ranges, pose, gesture, grain, workingBlisters
-      ? () => { pulsing = drawBlisters(tissueCtx, harvest, gesture, time, reducedMotion, debug, failure); }
+      ? () => { pulsing = drawBlisters(tissueCtx, harvest, gesture, time, reducedMotion, debug, failure, transfer); }
       : null);
     if (!workingBlisters) drawContact(tissueCtx, gesture, seam);
     tissueCtx.restore();
@@ -707,6 +710,8 @@ export function createRenderer(canvas, { debug = false, reducedMotion = false, o
     if (!finished && ranges.length) drawFlap(ctx, specimen, ranges, pose, fibers);
     ctx.restore();
     if (workingBlisters) drawLiftedBlisters(ctx, harvest, gesture, failure?.frozenAt ?? time, reducedMotion);
+    ctx.restore();
+    if (transfer) drawPearlBench(ctx, harvest, null, transfer);
     if (failure) drawRuptureGas(ctx, harvest.pocket, failure);
     if (tool === 'stone') drawStone(ctx, gesture);
     if (release) {
@@ -717,7 +722,7 @@ export function createRenderer(canvas, { debug = false, reducedMotion = false, o
     }
     const splashing = splash.draw(ctx, time);
     if (debug) drawDebug(ctx, specimen, pose);
-    return pulsing || splashing || Boolean(release || (pose && !pull));
+    return revealing || pulsing || splashing || Boolean(release || (pose && !pull));
   }
 
   return {

@@ -38,6 +38,11 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100svh; }
+body:has(.bench-view:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  height: 100svh;
+}
 body, .sheet, .tool-tray {
   background-image: url('/art/paper-grain.png');
 }
@@ -48,6 +53,7 @@ button svg { stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; str
 button:disabled { opacity: .52; cursor: default; }
 
 .masthead {
+  flex: none;
   border-bottom: 1px solid var(--ink);
   background-color: #dbc39820;
 }
@@ -93,11 +99,35 @@ button:disabled { opacity: .52; cursor: default; }
 .guide-button:hover, .reset-button:not(:disabled):hover { background: #28231d12; }
 
 .workbench {
-  width: min(100% - 44px, 720px, max(435px, calc((100svh - 340px) * 1.07)));
+  --dock-space: 165px;
+  container-type: inline-size;
+  width: min(100% - 44px, 640px);
   margin: 24px auto 0;
-  padding-bottom: max(22px, env(safe-area-inset-bottom));
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+.workbench:has(.bench-view:not([hidden])) { flex: 1; min-height: 0; }
+.bench-view:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.instrument {
+  display: grid;
+  grid-template-rows: auto minmax(144px, 1fr) auto;
+  flex: 1;
+  max-height: calc(100cqw * 374 / 400 + 58px + var(--dock-space));
+}
+.board-slot {
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+.tool-dock {
+  /* Reserve the finishing row and caption across all stages so the hit surface stays put. */
+  height: var(--dock-space);
 }
 .bench-heading, .sheet-heading {
+  flex: none;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -167,6 +197,7 @@ h2 { font-size: clamp(1.95rem, 5.6vw, 2.85rem); }
 #node-select option { background: var(--stock); }
 .work-surface {
   --cut: 10px;
+  width: min(100%, calc((100cqh - 2px) * 400 / 374 + 2px));
   padding: 1px;
   background: var(--ink);
   clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut),
@@ -193,7 +224,7 @@ h2 { font-size: clamp(1.95rem, 5.6vw, 2.85rem); }
   background-color: var(--stock);
 }
 .instrument[data-stage="membrane"] .tool-tray { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.instrument [hidden], .appraisal[hidden], .bench-heading[hidden], .bench-foot[hidden] { display: none; }
+.instrument [hidden], .appraisal[hidden], .pearl-plate[hidden] { display: none; }
 .tool {
   --glyph-cutout: var(--stock);
   position: relative;
@@ -319,27 +350,27 @@ h2 { font-size: clamp(1.95rem, 5.6vw, 2.85rem); }
   gap: 3px 10px;
   margin: 0;
 }
-#appraisal-outcome {
+[data-appraisal="outcome"] {
   font: 800 1.48rem/1 var(--heading);
   letter-spacing: .04em;
   text-transform: uppercase;
 }
-#appraisal-color { color: var(--muted); }
-.appraisal dl { margin: 10px 0; border-bottom: 1px solid var(--ink); }
-.appraisal dl div {
+[data-appraisal="color"] { color: var(--muted); }
+.appraisal-details dl { margin: 10px 0; border-bottom: 1px solid var(--ink); }
+.appraisal-details dl div {
   display: flex;
   justify-content: space-between;
   gap: 7px;
   padding: 6px 0 7px;
   border-top: 1px solid var(--ink);
 }
-.appraisal dt, figcaption {
+.appraisal-details dt, figcaption {
   font: 800 1rem/1.1 var(--heading);
   letter-spacing: .05em;
   text-transform: uppercase;
 }
-.appraisal dd { margin: 0; text-align: right; font-size: .92rem; }
-#appraisal-observation { margin: 0; line-height: 1.3; }
+.appraisal-details dd { margin: 0; text-align: right; font-size: .92rem; }
+[data-appraisal="observation"] { margin: 0; line-height: 1.3; }
 #next-node { width: 100%; margin-top: 13px; }
 
 dialog {
@@ -359,13 +390,56 @@ dialog::backdrop { background: #23241dc2; }
   overscroll-behavior: contain;
 }
 #collection {
-  width: min(480px, calc(100% - 24px));
+  width: min(635px, calc(100% - 24px));
   background-image: linear-gradient(225deg, var(--red) 0 37px, transparent 38px), url('/art/paper-grain.png');
 }
-#collection-list { list-style: none; margin: 0; padding: 0; }
-#collection-list li { display: flex; align-items: center; gap: 11px; padding: 10px 0; border-top: 1px solid var(--rule); }
-#collection-list canvas { flex: none; width: 55px; height: 55px; background: #d8c3a05c; border: 1px solid var(--rule); }
-#collection-list li p { margin: 2px 0 0; color: var(--muted); }
+#collection-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 116px), 1fr));
+  gap: 9px;
+  margin: 0;
+  padding: 4px 4px 4px 0;
+  list-style: none;
+}
+.pearl-slot {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 1px solid var(--ink);
+  background: #d7c19b38;
+  text-align: start;
+}
+.pearl-slot:hover { background: #e6c4978c; }
+.pearl-slot:focus-visible { outline-offset: -3px; }
+.pearl-well {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 92px;
+  background: radial-gradient(ellipse 43px 38px at 50% 50%, #767e66 0 96%, #a3a583 100%, #8b8e74 103%);
+  box-shadow: inset 0 0 0 4px #453e3339;
+  border-bottom: 1px solid var(--ink);
+}
+.pearl-well canvas { width: 84px; height: 84px; }
+.pearl-slot-label {
+  display: grid;
+  gap: 2px;
+  padding: 7px;
+  font-size: .85rem;
+  line-height: 1.2;
+}
+.pearl-slot-label span { color: var(--muted); }
+#back-to-tray { margin-top: 12px; }
+.record-heading { margin-top: 14px; }
+.record-heading h3 {
+  margin: 0;
+  font: 800 1.95rem/.97 var(--heading);
+  letter-spacing: .025em;
+  text-transform: uppercase;
+}
+#collection-record [data-appraisal="color"] { display: none; }
 .guide-plates {
   display: grid;
   grid-template-columns: 1.7fr 1fr;
@@ -416,11 +490,40 @@ dialog::backdrop { background: #23241dc2; }
   .wordmark img { width: 24px; height: 24px; }
   .guide-button { padding: 3px 9px; gap: 2px; flex-direction: column; font-size: .67rem; }
   .guide-button svg { width: 18px; height: 18px; }
-  .workbench { width: calc(100% - 24px); margin-top: 16px; }
+  .workbench { --dock-space: 157px; width: calc(100% - 24px); margin-top: 16px; }
   .bench-heading { padding-bottom: 9px; }
   .tool { min-height: 62px; }
   .tool-glyph { width: 35px; height: 35px; }
   .tool svg { width: 27px; height: 27px; }
+}
+
+@media (max-height: 650px) {
+  .masthead-inner { min-height: 50px; }
+  .workbench { --dock-space: 140px; margin-top: 10px; }
+  .specimen-tag { min-height: 50px; }
+  .tool { min-height: 49px; gap: 1px; }
+  .tool-glyph { width: 27px; height: 27px; }
+  .tool svg { width: 23px; height: 23px; }
+  .tool-tray { margin-top: 6px; }
+  .bench-foot, .pearl-actions { margin-top: 6px; }
+}
+
+@media (min-width: 850px) and (max-height: 790px),
+       (min-width: 510px) and (max-height: 480px) and (orientation: landscape) {
+  .workbench { width: min(100% - 34px, 760px); }
+  .instrument {
+    grid-template-columns: minmax(0, 1fr) clamp(182px, 32%, 218px);
+    grid-template-rows: auto minmax(144px, 1fr);
+    column-gap: 14px;
+    max-height: none;
+  }
+  .specimen-tag { grid-column: 1 / -1; }
+  .tool-dock { height: auto; }
+  .tool-tray { margin-top: 0; }
+  .instrument[data-stage="membrane"] .tool-tray { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tool:not([hidden]) ~ .tool:not([hidden])::before { display: none; }
+  .pearl-actions { flex-wrap: nowrap; }
+  .pearl-actions button { flex: auto; padding-inline: 5px; font-size: .74rem; }
 }
 
 @media (max-width: 470px) {

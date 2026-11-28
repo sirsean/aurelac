@@ -310,6 +310,18 @@ export function finishHarvestGesture(harvest, gesture) {
   return placement;
 }
 
+export function pearlSurface(harvest) {
+  const { rotation, position, coating } = harvest.pearl;
+  const surface = { rotation, scars: harvest.damage.scars.map(({ angle }) => ({ angle })) };
+  if (coating.some(({ amount }) => amount > 0)) {
+    surface.coating = coating.map(({ amount, treatment }) => ({ amount, treatment }));
+  }
+  if (harvest.damage.chipped) {
+    surface.chipAngle = Math.atan2(position.y - CASE_CENTER.y, position.x - CASE_CENTER.x) - rotation;
+  }
+  return surface;
+}
+
 export function storeHarvest(harvest) {
   if (harvest.appraisal) return harvest.appraisal;
   const ruined = harvest.stage === 'ruined';
@@ -338,6 +350,7 @@ export function storeHarvest(harvest) {
     pattern: harvest.pearl.pattern,
     observation: observations.join(' ') || 'Clear under the work light.',
   };
+  if (!ruined) harvest.appraisal.surface = pearlSurface(harvest);
   harvest.stage = 'stored';
   return harvest.appraisal;
 }

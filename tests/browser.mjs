@@ -179,6 +179,20 @@ async function expectCollection(page, count) {
   await page.getByRole('button', { name: 'Collection', exact: true }).click();
   assert.equal(await page.locator('#collection-list li').count(), count);
   assert.equal(await page.locator('#collection-list li canvas').count(), count);
+  const cards = page.locator('#collection-list button');
+  const newest = cards.first();
+  await newest.click();
+  const record = page.locator('#collection-record');
+  assert.equal(await record.locator('[data-appraisal="size"]').textContent(), 'Large · 25 mm');
+  assert.equal(await record.locator('[data-appraisal="outcome"]').textContent(), count === 1 ? 'Pristine' : 'Flawed');
+  if (count > 1) {
+    assert.match(await record.locator('[data-appraisal="observation"]').textContent(), /Acid clouding/);
+    await screenshot(page, 'collection-flawed-record');
+  }
+  await record.getByRole('button', { name: 'Back to tray' }).click();
+  assert.ok(await newest.evaluate((button) => document.activeElement === button));
+  assert.ok(await record.isHidden());
+  if (count > 1) await screenshot(page, 'collection-tray');
   await page.locator('#collection').getByRole('button', { name: 'Close' }).click();
 }
 
@@ -271,7 +285,12 @@ async function harvestPearl(page, strokes, opened, outcome) {
       await screenshot(page, `${outcome.toLowerCase()}-pearl-in-husk`);
     } else {
       await drag(page, blister.center, outside);
-      await expectStatus(page, blister === blisters.at(-1) ? 'The root pearl is exposed' : 'The blister is out');
+      if (blister === blisters.at(-1)) {
+        await expectStatus(page, 'The last blister comes free');
+        assert.ok(await page.getByRole('button', { name: 'Grip' }).isDisabled());
+        await screenshot(page, `${outcome.toLowerCase()}-pearl-reveal`);
+        await expectStatus(page, 'The root pearl is exposed');
+      } else await expectStatus(page, 'The blister is out');
     }
   }
 
@@ -326,10 +345,19 @@ async function harvestPearl(page, strokes, opened, outcome) {
   await selectTool(page, 'Case');
   await drag(page, pearlPoint(8, -5), { x: CASE_CENTER.x + 8, y: CASE_CENTER.y - 5 });
   await expectStatus(page, 'sits flat');
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: viewport.width, height: outcome === 'Pristine' ? 720 : 568 });
+  await checkFit(page);
+  for (const label of ['Work light', 'Close case']) {
+    const action = await page.getByRole('button', { name: label }).boundingBox();
+    assert.ok(action.y >= 0 && action.y + action.height <= page.viewportSize().height, `${label} fits the short bench`);
+  }
+  await screenshot(page, `${outcome.toLowerCase()}-short-bench`);
   await page.getByRole('button', { name: 'Close case' }).click();
-  assert.equal(await page.locator('#appraisal-outcome').textContent(), outcome);
-  assert.equal(await page.locator('#appraisal-color').textContent(), 'Honey amber');
-  if (outcome === 'Flawed') assert.match(await page.locator('#appraisal-observation').textContent(), /Acid clouding/);
+  await page.setViewportSize(viewport);
+  assert.equal(await page.locator('#appraisal [data-appraisal="outcome"]').textContent(), outcome);
+  assert.equal(await page.locator('#appraisal [data-appraisal="color"]').textContent(), 'Honey amber');
+  if (outcome === 'Flawed') assert.match(await page.locator('#appraisal [data-appraisal="observation"]').textContent(), /Acid clouding/);
 }
 
 try {
@@ -383,7 +411,7 @@ try {
   await harvestPearl(page, [[0.34, 0.68], [0.63, 0.91]], desktopOpening, 'Pristine');
   await screenshot(page, 'desktop-pristine');
   await page.reload();
-  assert.equal(await page.locator('#appraisal-outcome').textContent(), 'Pristine');
+  assert.equal(await page.locator('#appraisal [data-appraisal="outcome"]').textContent(), 'Pristine');
   await expectCollection(page, 1);
 
   await page.setViewportSize({ width: 320, height: 640 });
@@ -529,10 +557,10 @@ try {
   await screenshot(touch, 'touch-ruined');
   await recordLoss.tap();
   await touch.locator('#appraisal').waitFor({ timeout: 1600 });
-  assert.equal(await touch.locator('#appraisal-outcome').textContent(), 'Ruined');
+  assert.equal(await touch.locator('#appraisal [data-appraisal="outcome"]').textContent(), 'Ruined');
   assert.equal(await failureCanvas.evaluate((canvas) => canvas.toDataURL()), residueFrame);
   await touch.reload();
-  assert.equal(await touch.locator('#appraisal-outcome').textContent(), 'Ruined');
+  assert.equal(await touch.locator('#appraisal [data-appraisal="outcome"]').textContent(), 'Ruined');
   await touch.waitForFunction((residueFrame) => document.querySelector('#specimen').toDataURL() === residueFrame, residueFrame);
   await touch.getByRole('button', { name: 'Reset node' }).click();
   await expectIntact(touch);

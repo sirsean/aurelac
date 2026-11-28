@@ -96,10 +96,13 @@ test('records are unique by harvest and ruined pearls stay out of the physical c
   const appraisal = { outcome: 'Pristine', size: 'Large', diameter: 25, clarity: 96, amberDepth: 74 };
   const first = recordPearl(storage, 'first', 107, appraisal, 200);
   recordPearl(storage, 'ruined', 107, { outcome: 'Ruined' }, 230);
-  recordPearl(storage, 'later', 154, { ...appraisal, diameter: 17, outcome: 'Flawed' }, 270);
+  const surface = { rotation: 0.4, scars: [{ angle: 0.2 }], chipAngle: 1.3 };
+  recordPearl(storage, 'later', 154, { ...appraisal, diameter: 17, outcome: 'Flawed', surface }, 270);
   assert.deepEqual(recordPearl(storage, 'first', 107, { ...appraisal, clarity: 20 }, 290), first);
 
   const entries = collectedPearls(storage);
   assert.deepEqual(entries.map(({ id, seed }) => [id, seed]), [['later', 154], ['first', 107]]);
   assert.equal(entries[1].appraisal.clarity, 96);
+  assert.equal(entries[1].appraisal.surface, undefined);
+  assert.deepEqual(entries[0].appraisal.surface, surface);
 });

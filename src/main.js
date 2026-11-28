@@ -2,15 +2,16 @@ import './style.css';
 import { BOARD, TUNING, distance, point } from './geometry.js';
 import {
   COATING_PATCHES, RUPTURE_DURATION, beginHarvestGesture, createHarvest, finishHarvestGesture, moveHarvestGesture,
-  openBlisters, pearlIsClean, storeHarvest,
+  openBlisters, pearlIsClean, pearlSurface, storeHarvest,
 } from './harvest.js';
 import { beginGesture, continuePeel, createSpecimen, dryMembrane, exposed, moveGesture, peelIsWet } from './specimen.js';
 import { COMMON_NODE, nodeCode, nodeFor } from './nodes.js';
 import { beginSharpening, bladeDrag, createBlade, sharpenBlade } from './blade.js';
 import { collectedPearls, loadWorkbench, recordPearl, saveWorkbench } from './save.js';
-import { createRenderer } from './render.js';
+import { createRenderer, PEARL_REVEAL_DURATION } from './render.js';
 import { createFeedback, createFeedbackSettings } from './feedback.js';
-import { drawPearlAppraisal, drawPearlThumbnail, pearlColorName } from './pearl-render.js';
+import { createAppraisalView } from './appraisal-view.js';
+import { createCollection } from './collection.js';
 
 const params = new URLSearchParams(location.search);
 const playtest = params.get('playtest');
@@ -23,24 +24,28 @@ const feedback = document.querySelector('#feedback');
 const note = document.querySelector('#bench-note');
 const tools = [...document.querySelectorAll('[data-tool]')];
 const guide = document.querySelector('#guide');
-const benchHeading = document.querySelector('.bench-heading');
+const benchView = document.querySelector('.bench-view');
 const instrument = document.querySelector('.instrument');
 const tray = document.querySelector('.tool-tray');
 const pearlActions = document.querySelector('#pearl-actions');
 const lightButton = document.querySelector('#work-light');
 const closeButton = document.querySelector('#close-case');
 const appraisalPanel = document.querySelector('#appraisal');
-const appraisalPearl = document.querySelector('#appraisal-pearl');
+const appraisalHeading = document.querySelector('#appraisal-heading');
+const appraisalView = createAppraisalView(appraisalPanel);
+const nextNode = document.querySelector('#next-node');
+appraisalView.details.append(nextNode);
 const nodeSelect = document.querySelector('#node-select');
 const nodeId = document.querySelector('#node-id');
 const bladeFlat = document.querySelector('#blade-flat');
 const wipeLabel = document.querySelector('[data-wipe-label]');
 const wipeGlyph = document.querySelector('[data-wipe-glyph]');
 const rollGlyph = document.querySelector('[data-roll-glyph]');
-const collection = document.querySelector('#collection');
+const collection = createCollection(document.querySelector('#collection'));
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const renderer = createRenderer(canvas, { debug, reducedMotion, onArtReady: () => {
-  if (harvest.appraisal && !harvest.rupture) drawPearlAppraisal(appraisalPearl, harvest);
+  if (harvest.appraisal && !harvest.rupture) paintAppraisal(harvest.appraisal);
+  collection.redrawArt();
   requestRender();
 } });
 const settings = createFeedbackSettings();
@@ -56,6 +61,7 @@ let primary = null;
 let anchor = null;
 let frame = null;
 let dryingTimer = null;
+let revealStart = null;
 let storage = null;
 try { if (!catchDrill) storage = window.localStorage; } catch { /* The bench also runs without browser storage. */ }
 const pearls = new Map();
@@ -146,12 +152,17 @@ function lossReady(time = performance.now()) {
 
 function render(time) {
   frame = null;
+  if (revealStart !== null && time - revealStart >= PEARL_REVEAL_DURATION) {
+    revealStart = null;
+    report(messages['pearl-revealed']);
+    updateTool(time);
+  }
   const wasWet = peelIsWet(specimen);
   const drying = dryMembrane(specimen, time);
   if (wasWet && !peelIsWet(specimen)) report(messages.dried);
   if (gesture?.pull && !gesture.finished) reportInteraction(continuePeel(specimen, gesture, time), time);
   if (gesture?.sprayContact && moveHarvestGesture(harvest, gesture, gesture.last, time)) sprayFazer(time);
-  const animating = renderer.draw(specimen, harvest, gesture, time, tool);
+  const animating = renderer.draw(specimen, harvest, gesture, time, tool, revealStart);
   if (pearlActions.hidden && lossReady(time)) {
     report(messages.loss);
     updateTool(time);
@@ -169,13 +180,14 @@ function requestRender() {
 function updateTool(time) {
   const ruined = harvest.stage === 'ruined';
   const canRecord = lossReady(time);
-  const options = toolHints[ruined ? 'blisters' : harvest.stage];
+  const revealing = revealStart !== null;
+  const stage = revealing ? 'blisters' : harvest.stage;
+  const options = toolHints[ruined ? 'blisters' : stage];
   if (!Object.hasOwn(options, tool)) tool = Object.keys(options)[0];
-  instrument.dataset.stage = harvest.stage;
+  instrument.dataset.stage = stage;
   const appraised = harvest.stage === 'stored' && !harvest.rupture;
-  benchHeading.hidden = appraised;
-  instrument.hidden = appraised;
-  canvas.setAttribute('aria-label', benchDescriptions[harvest.rupture ? 'ruined' : harvest.stage]);
+  benchView.hidden = appraised;
+  canvas.setAttribute('aria-label', benchDescriptions[harvest.rupture ? 'ruined' : stage]);
   bladeFlat.setAttribute('opacity', String(bladeDrag(blade)));
   nodeSelect.value = String(specimen.seed);
   nodeSelect.disabled = catchDrill;
@@ -183,15 +195,15 @@ function updateTool(time) {
   tray.hidden = canRecord || Object.keys(options).length === 0;
   for (const button of tools) {
     button.hidden = !Object.hasOwn(options, button.dataset.tool);
-    button.disabled = ruined;
+    button.disabled = ruined || revealing;
     button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
   }
   const clean = pearlIsClean(harvest);
   wipeLabel.textContent = clean ? 'Roll' : 'Wipe';
   wipeGlyph.toggleAttribute('hidden', clean);
   rollGlyph.toggleAttribute('hidden', !clean);
-  pearlActions.hidden = harvest.stage !== 'pearl' && !canRecord;
-  lightButton.hidden = harvest.stage !== 'pearl';
+  pearlActions.hidden = stage !== 'pearl' && !canRecord;
+  lightButton.hidden = stage !== 'pearl';
   lightButton.setAttribute('aria-pressed', String(harvest.light));
   closeButton.textContent = ruined ? 'Record loss' : 'Close case';
   closeButton.disabled = ruined ? !canRecord : harvest.placement === 'tray';
@@ -222,6 +234,7 @@ function finishGesture() {
 
 function startNode(seed) {
   finishGesture();
+  revealStart = null;
   const node = nodeFor(seed);
   const layoutSeed = catchDrill ? undefined : Math.floor(Math.random() * 0x100000000);
   specimen = createSpecimen({ seed: node.seed, layoutSeed });
@@ -251,7 +264,7 @@ function toBoard(event, rect) {
 }
 
 canvas.addEventListener('pointerdown', (event) => {
-  if (event.button !== 0) return;
+  if (event.button !== 0 || revealStart !== null) return;
   effects.activate();
   const location = toBoard(event, canvas.getBoundingClientRect());
   if (primary === null) {
@@ -316,6 +329,12 @@ function sprayFazer(time) {
 
 function reportHarvestInteraction(result) {
   if (materialCues[result]) effects.play(materialCues[result]);
+  if (result === 'pearl-revealed' && !reducedMotion) {
+    revealStart = performance.now();
+    report('The last blister comes free.');
+    updateTool();
+    return;
+  }
   report(result === 'rupture' && lossReady() ? messages.loss : messages[result]);
   if (result === 'rupture') finishGesture();
   if (toolChanges.has(result)) updateTool();
@@ -410,7 +429,10 @@ for (const button of tools) onBenchPress(button, () => selectTool(button.dataset
 
 nodeSelect.addEventListener('change', () => startNode(Number(nodeSelect.value)));
 document.querySelector('#reset').addEventListener('click', () => startNode(specimen.seed));
-document.querySelector('#next-node').addEventListener('click', () => startNode(specimen.seed));
+nextNode.addEventListener('click', () => {
+  startNode(specimen.seed);
+  nodeSelect.focus();
+});
 onBenchPress(lightButton, () => {
   harvest.light = !harvest.light;
   if (harvest.light && !pearlIsClean(harvest)) {
@@ -420,17 +442,14 @@ onBenchPress(lightButton, () => {
   persist();
   requestRender();
 });
-function showAppraisal(appraisal) {
-  const lost = appraisal.outcome === 'Ruined';
-  appraisalPanel.toggleAttribute('data-loss', lost);
+function paintAppraisal(appraisal) {
+  appraisalPanel.toggleAttribute('data-loss', Boolean(harvest.rupture));
   document.querySelector('#appraisal-node').textContent = nodeCode(specimen.seed);
-  if (!lost) drawPearlAppraisal(appraisalPearl, harvest);
-  document.querySelector('#appraisal-outcome').textContent = appraisal.outcome;
-  document.querySelector('#appraisal-color').textContent = lost ? '' : pearlColorName(harvest.intrinsic);
-  document.querySelector('#appraisal-size').textContent = `${appraisal.size} · ${appraisal.diameter} mm`;
-  document.querySelector('#appraisal-amber').textContent = `${appraisal.amberDepth} / 100`;
-  document.querySelector('#appraisal-clarity').textContent = `${appraisal.clarity} / 100`;
-  document.querySelector('#appraisal-observation').textContent = appraisal.observation;
+  appraisalView.show(harvest.intrinsic, { ...appraisal, surface: appraisal.surface ?? pearlSurface(harvest) });
+}
+
+function showAppraisal(appraisal) {
+  paintAppraisal(appraisal);
   report(appraisal.observation);
   updateTool();
 }
@@ -444,6 +463,7 @@ onBenchPress(closeButton, () => {
   const pearl = recordPearl(storage, runId, specimen.seed, appraisal);
   if (pearl) pearls.set(pearl.id, pearl);
   showAppraisal(appraisal);
+  appraisalHeading.focus();
   persist();
 });
 
@@ -451,27 +471,7 @@ document.querySelector('#open-collection').addEventListener('click', () => {
   finishGesture();
   for (const pearl of collectedPearls(storage)) pearls.set(pearl.id, pearl);
   const entries = [...pearls.values()].sort((left, right) => right.storedAt - left.storedAt);
-  document.querySelector('#collection-count').textContent = entries.length
-    ? `${entries.length} root ${entries.length === 1 ? 'pearl' : 'pearls'}`
-    : 'Harvest and store a root pearl to add it to your collection.';
-  const items = entries.map(({ seed, appraisal }) => {
-    const node = nodeFor(seed);
-    const item = document.createElement('li');
-    const thumbnail = document.createElement('canvas');
-    thumbnail.width = thumbnail.height = 96;
-    thumbnail.setAttribute('aria-hidden', 'true');
-    drawPearlThumbnail(thumbnail, node.pearl, appraisal.pattern ?? node.seed);
-    const description = document.createElement('div');
-    const title = document.createElement('strong');
-    const detail = document.createElement('p');
-    title.textContent = `${pearlColorName(node.pearl)} · ${nodeCode(seed)}`;
-    detail.textContent = `${appraisal.outcome} · ${appraisal.diameter} mm · Amber ${appraisal.amberDepth} · Clarity ${appraisal.clarity}`;
-    description.append(title, detail);
-    item.append(thumbnail, description);
-    return item;
-  });
-  document.querySelector('#collection-list').replaceChildren(...items);
-  collection.showModal();
+  collection.show(entries);
 });
 document.querySelector('#open-guide').addEventListener('click', () => {
   finishGesture();

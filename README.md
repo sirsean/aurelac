@@ -33,6 +33,8 @@ The generated WebP illustrations live in [public/art](public/art). Each husk is 
 
 The guide uses the nest cutaway and broad husk. The appraisal uses the case line drawing and renders the actual pearl from the run, including its color, inclusions, and surface damage. The fonts and their license are bundled in [public/fonts](public/fonts).
 
+The canvas fits the space between the specimen selector and tool dock. The dock reserves the finishing row for all stages and moves alongside the board on short, wide screens. The pearl reveal is a presentation transition. Saves resume directly at the prep bench after the final blister, and reduced motion uses the same immediate handoff.
+
 ## Deploy to Cloudflare
 
 Authenticate Wrangler with access to Workers and Custom Domains on `sirsean.me`. Check out the branch you intend to deploy, then run `npm run deploy -- <branch>`. The script builds static assets and uses a different Worker for each branch.
@@ -76,9 +78,9 @@ Select the broad, small, or rare node at the top of the tray. Shape, pearl size,
 
 Every fresh specimen has its own curved crease and two to four peel sections. Section length affects how far you need to pull. The exposed curl shows the pull direction and angle. Reloading retains the layout and existing tissue state. Reset node starts a fresh layout for the selected node type.
 
-The broad node yields honey amber, the small node cloud white, and the rare node smoky violet. Inclusions vary by harvest. The Work light brings out the color within the stone, and reflections shift across its faces as it rolls. The collection uses the same pearl art. The rounded shapes, cloudy translucency, and amber inclusions draw on the film's practical props. [Aurelac case trailer still and prop photos](https://sionnachstudios.com/prospect-behind-the-scenes-part-one-aurelac-case/)
+The broad node yields honey amber, the small node cloud white, and the rare node smoky violet. Inclusions vary by harvest. The Work light brings out the color within the stone, and reflections shift across its faces as it rolls. The rounded shapes, cloudy translucency, and amber inclusions draw on the film's practical props. [Aurelac case trailer still and prop photos](https://sionnachstudios.com/prospect-behind-the-scenes-part-one-aurelac-case/)
 
-The Blade gradually dulls through repeated cuts. When the husk starts to bunch, select Stone and draw the blade back and forth on it. Reloading the bench preserves the incision, damage, harvest stage, and blade condition. The membrane continues drying while the bench is closed. Collection lists stored pearls in the current browser, including their source node and appraisal. Ruined pearls appear in the loss appraisal.
+The Blade gradually dulls through repeated cuts. When the husk starts to bunch, select Stone and draw the blade back and forth on it. Reloading the bench preserves the incision, damage, harvest stage, and blade condition. The membrane continues drying while the bench is closed. Collection shows stored pearls at a common scale in a specimen tray. Open a pearl to inspect its source node, appraisal, and recorded surface details. Earlier entries retain their measurements and written observations. Ruined pearls appear in the loss appraisal.
 
 Sound and Haptics start on when no preference is saved. Toggle them independently in the Field guide. The bench remembers both choices in the current browser, and vibration is available on supported devices.
 
