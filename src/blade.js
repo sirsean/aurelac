@@ -1,4 +1,5 @@
 import { clamp } from './geometry.js';
+import { BLADES, STONES } from './career/content.js';
 
 const travelToDull = 4600;
 const dragStartsAt = 0.62;
@@ -11,11 +12,11 @@ export function createBlade() {
 }
 
 export function bladeDrag(blade) {
-  return clamp(((blade?.wear ?? 0) - dragStartsAt) / (1 - dragStartsAt));
+  return clamp(((blade?.wear ?? 0) - dragStartsAt) / (1 - dragStartsAt)) * (BLADES[blade?.grade]?.drag ?? 1);
 }
 
 export function wearBlade(blade, travel) {
-  if (blade) blade.wear = clamp(blade.wear + travel / travelToDull);
+  if (blade) blade.wear = clamp(blade.wear + travel / travelToDull * (BLADES[blade.grade]?.wear ?? 1));
 }
 
 export function beginSharpening(location) {
@@ -34,6 +35,6 @@ export function sharpenBlade(blade, gesture, location) {
   const first = clamp(previous.x, STONE.left, STONE.right);
   const last = clamp(location.x, STONE.left, STONE.right);
   if (first === last || blade.wear === 0) return null;
-  blade.wear = clamp(blade.wear - Math.abs(last - first) / sharpeningTravel);
+  blade.wear = clamp(blade.wear - Math.abs(last - first) / sharpeningTravel * (STONES[blade.stone]?.sharpen ?? 1));
   return blade.wear === 0 ? 'sharp' : 'sharpening';
 }

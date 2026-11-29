@@ -1,6 +1,6 @@
 # Aurelac
 
-A portrait harvesting game set on Bakhroma Green. Prospectors extract **root pearls** from beneath a waxy husk, a pink membrane, and orange carrom blisters. A harvest runs from the first incision to the case appraisal.
+A prospecting career set on Bakhroma Green. Start at port, choose ground or book a shift, and extract **root pearls** on the overhead harvest bench. Sell or retain solo finds, build a kit, and earn invitations through crew deliveries. Practice has its own bench and tool state.
 
 ## Run the bench
 
@@ -14,6 +14,16 @@ npm run build
 ```
 
 While the dev or preview server is running, use `npm run test:browser` to exercise pointer and touch input in Chromium. The test uses the installed system Chromium when available. Otherwise run `npx playwright install chromium` or set `AURELAC_CHROMIUM` to a browser binary. Set `AURELAC_TEST_URL` to test a published build. Screenshots go to the ignored `playtest-results/` directory.
+
+## Play the career
+
+From port, choose **Solo**, **Local Ground**, and **Depart**. Search, inspect the first node, then harvest and pack the pearl. Review the return receipt and take the haul to the dealer. The first pristine broad pearl can fund the second case slot. Choose **Contracts** for a timed shift using crew supplies. The shift receipt shows payment and the change in standing. Saved expeditions, foreman receipts, dealer orders, and discoveries remain available on this browser.
+
+The version 2 career snapshot is under `aurelac.career.v2`. On first load it imports the previous bench's owned pearls, settings, blade wear, and any unfinished specimen. Original keys are preserved. An unfinished old specimen can be completed from port. Career spending and settlement commit with their resulting gear, cargo, wallet, or standing in one snapshot. Career writes use Web Locks in current browsers. One tab holds the writer lock and every write checks the revision. Practice and the practice replay links use separate working state.
+
+Content is tuned in [src/career/content.js](src/career/content.js). Routes, conditions, nest presentations, supply grades, gear, and contracts have stable IDs. [economy.js](src/career/economy.js) covers appraisal valuation and dealer order eligibility. [model.js](src/career/model.js) owns the validated career actions, while [store.js](src/career/store.js) owns migration and atomic browser saves. The bench takes a committed encounter and returns a terminal appraisal to the career.
+
+Run `npm run test:career-browser` alongside the regular harvest regression suite. The scripted touch route takes a fresh file from port to a paid shift. `node scripts/playtest-career.mjs --story --profiles` compares matched route and loadout decisions. The [fixture deck and playtest notes](docs/career-playtest.md) contain the balance results and reproducible story. [Career implementation plan](https://chatgpt.com/space/page_ae5061c107b48191bab5a4b851f7f392)
 
 ## Code layout
 

@@ -32,7 +32,10 @@ export function saveWorkbench(storage, state, clock, wall = Date.now()) {
 }
 
 export function loadWorkbench(storage, clock, wall = Date.now()) {
-  const saved = read(storage, workbenchKey);
+  return restoreWorkbench(read(storage, workbenchKey), clock, wall);
+}
+
+export function restoreWorkbench(saved, clock, wall = Date.now()) {
   if (saved?.version !== version || typeof saved.id !== 'string'
     || !Number.isFinite(saved.clock) || !Number.isFinite(saved.wall)) return null;
 
@@ -52,7 +55,7 @@ export function loadWorkbench(storage, clock, wall = Date.now()) {
   specimen.wetnessTime += shift;
   dryMembrane(specimen, clock);
   harvest.layoutSeed = specimen.layoutSeed;
-  harvest.intrinsic = node.pearl;
+  harvest.intrinsic = { ...node.pearl, ...harvest.intrinsic };
   harvest.pearl.pattern ??= node.seed;
   for (const coating of harvest.pearl.coating) {
     coating.treatment ??= coating.treated ? 1 : 0;

@@ -8,6 +8,7 @@ import { nodeFor } from './nodes.js';
 import { loadPearlIllustration } from './pearl-render.js';
 import { STONE } from './blade.js';
 import { exposed, peelFront, peelHandle } from './specimen.js';
+import { CONDITIONS } from './career/content.js';
 
 export const PEARL_REVEAL_DURATION = 960;
 
@@ -310,7 +311,7 @@ function drawWetness(ctx, specimen, anchors) {
       const length = reach * (index % 3 === 0 ? 0.72 : 0.47);
       glint.moveTo(-length * 0.58, 0);
       glint.quadraticCurveTo(0, -3.8 * wetness, length * 0.42, 0);
-      ctx.globalAlpha = wetness ** 1.8;
+      ctx.globalAlpha = wetness ** 1.8 * (CONDITIONS[specimen.condition]?.gloss ?? 1);
       line(ctx, glint, '#ffe3d2', 1.6 + wetness * 1.8);
     }
     ctx.restore();
@@ -414,7 +415,7 @@ function drawFlap(ctx, specimen, ranges, pose, fibers) {
   edge.moveTo(length * 0.55, -width * 0.72);
   edge.quadraticCurveTo(length + rim * 0.63, -width * 1.34, length + rim, -width * 0.12);
   line(ctx, edge, '#dfa0a0', 0.95);
-  ctx.globalAlpha = wet ** 1.7;
+  ctx.globalAlpha = wet ** 1.7 * (CONDITIONS[specimen.condition]?.gloss ?? 1);
   line(ctx, edge, '#fff0d6', 1.2 + wet * 1.75);
   ctx.restore();
 

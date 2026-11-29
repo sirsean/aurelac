@@ -10,6 +10,9 @@ const cues = {
   rupture: { duration: 0.9, frequency: 1180, tail: 410, gain: 0.27, vibration: [44, 24, 36], accent: true },
   case: { duration: 0.07, frequency: 620, tail: 290, gain: 0.15, vibration: 14, accent: true },
   rim: { duration: 0.09, frequency: 1450, tail: 810, gain: 0.14, vibration: [8, 24, 6], accent: true },
+  depart: { duration: 0.32, frequency: 495, tail: 250, gain: 0.14, vibration: 14, accent: true, pitch: 118 },
+  horn: { duration: 0.76, frequency: 640, tail: 420, gain: 0.21, vibration: [65, 70, 70], accent: true, pitch: 228 },
+  sale: { duration: 0.23, frequency: 2460, tail: 1610, gain: 0.13, vibration: 13, accent: true, pitch: 560 },
 };
 const longestCue = Math.max(...Object.values(cues).map(({ duration }) => duration));
 
@@ -42,7 +45,7 @@ export function createFeedback(settings) {
   function play(cue) {
     if (!settings.sound && !settings.haptics) return;
     const now = performance.now();
-    const { duration, frequency, tail, gain, vibration, accent } = cues[cue];
+    const { duration, frequency, tail, gain, vibration, accent, pitch } = cues[cue];
     if (now - (playedAt.get(cue) ?? -Infinity) < 150 || (!accent && now - lastTime < 38)) return;
     playedAt.set(cue, now);
     lastTime = now;
@@ -64,6 +67,19 @@ export function createFeedback(settings) {
     source.connect(filter).connect(envelope).connect(audio.destination);
     source.start(start);
     source.stop(start + duration);
+    if (pitch) {
+      const tone = audio.createOscillator();
+      const level = audio.createGain();
+      tone.type = 'triangle';
+      tone.frequency.setValueAtTime(pitch, start);
+      tone.frequency.exponentialRampToValueAtTime(pitch * (cue === 'sale' ? 1.5 : 0.92), start + duration * 0.32);
+      level.gain.setValueAtTime(0.001, start);
+      level.gain.linearRampToValueAtTime(gain * 0.3, start + 0.025);
+      level.gain.exponentialRampToValueAtTime(0.001, start + duration);
+      tone.connect(level).connect(audio.destination);
+      tone.start(start);
+      tone.stop(start + duration);
+    }
   }
 
   return { activate, play };

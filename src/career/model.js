@@ -1,0 +1,519 @@
+import { clamp } from '../geometry.js';
+import { createSpecimen } from '../specimen.js';
+import { createHarvest } from '../harvest.js';
+import { nodeFor } from '../nodes.js';
+import {
+  BLADES, CASE_PRICES, CHEMICALS, CONDITIONS, CONTRACTS, FAMILIES, FREE_ISSUE, GRADES,
+  NESTS, ORDERS, PACK_LIMIT, ROUTES, STONES, routeSearches,
+} from './content.js';
+import { eligibleForOrder, gradeOf, offerFor, orderTotal } from './economy.js';
+
+export const CAREER_VERSION = 2;
+
+export class CareerRuleError extends Error {}
+
+const valid = (object, key) => Object.hasOwn(object, key);
+function requireRule(condition, message) {
+  if (!condition) throw new CareerRuleError(message);
+}
+
+export function emptyStock() {
+  return Object.fromEntries(Object.keys(CHEMICALS).map((chemical) => [
+    chemical, Object.fromEntries(Object.keys(GRADES).map((grade) => [grade, 0])),
+  ]));
+}
+
+function random(source) {
+  source.rng = (Math.imul(source.rng, 1664525) + 1013904223) >>> 0;
+  return source.rng / 4294967296;
+}
+
+export function familyIndex(weights, roll) {
+  const value = roll * 100;
+  return value < weights[0] ? 0 : value < weights[0] + weights[1] ? 1 : 2;
+}
+
+function forecast(state, route) {
+  const conditions = Object.keys(CONDITIONS);
+  const condition = conditions[Math.floor(random(state) * conditions.length)];
+  return { condition, remark: Math.floor(random(state) * 2), route };
+}
+
+export function createCareer(seed = (Math.random() * 0x100000000) >>> 0) {
+  const state = {
+    version: CAREER_VERSION, revision: 0, rng: seed >>> 0, serial: 0,
+    wallet: 0, reputation: 0, capacity: 1, soloTrips: 0,
+    settings: { sound: true, haptics: true },
+    gear: { blade: 'basic', stone: 'basic', blades: { basic: 0 }, stones: ['basic'] },
+    locker: emptyStock(), offers: {}, pearls: {}, journal: {}, receipts: [],
+    activity: null, order: null, orderSerial: 0, goal: null, legacy: null,
+  };
+  for (const route of Object.keys(ROUTES)) state.offers[route] = forecast(state, route);
+  return state;
+}
+
+function materialize(activity, family, guaranteed = false) {
+  const seeds = FAMILIES[family].seeds;
+  const profileRoll = random(activity);
+  const presentationRoll = random(activity);
+  const presentation = guaranteed ? 'broad'
+    : presentationRoll < 0.46 ? 'broad' : presentationRoll < 0.78 ? 'tight' : 'buried';
+  const seed = guaranteed ? 107
+    : family === 0 && presentation === 'tight' ? 154 : seeds[Math.floor(profileRoll * seeds.length)];
+  const node = nodeFor(seed);
+  const amberRoll = random(activity);
+  const clarityRoll = random(activity);
+  const layoutSeed = (random(activity) * 4294967296) >>> 0;
+  const pattern = (random(activity) * 4294967296) >>> 0;
+  const undercoatRoll = random(activity);
+  const depth = guaranteed ? 'amber' : amberRoll < FAMILIES[family].deep ? 'deep'
+    : amberRoll > 0.85 && family < 2 ? 'pale' : 'amber';
+  const amberDepth = depth === 'deep' ? 84 + Math.floor(clarityRoll * 13)
+    : depth === 'pale' ? 32 + Math.floor(clarityRoll * 15) : 58 + Math.floor(clarityRoll * 20);
+  return {
+    id: `${activity.id}/${++activity.sequence}`, seed, layoutSeed, pattern, family, presentation,
+    condition: activity.condition, route: activity.route ?? null, contract: activity.contract ?? null,
+    shell: node.shell.art, intrinsic: { ...node.pearl, depth, amberDepth },
+    undercoatPatch: !guaranteed && undercoatRoll < 0.28 ? pattern % 11 : -1,
+  };
+}
+
+function recordEncounter(state, encounter) {
+  state.journal[encounter.id] = { ...encounter, activity: state.activity.id, outcome: 'Observed' };
+  return encounter;
+}
+
+function drawNode(state, weights, guaranteed = false) {
+  const family = familyIndex(weights, random(state.activity));
+  return recordEncounter(state, materialize(state.activity, guaranteed ? 0 : family, guaranteed));
+}
+
+export function createEncounterBench(state, encounter, now) {
+  return {
+    version: 1, id: encounter.id,
+    specimen: createSpecimen(encounter),
+    harvest: createHarvest(encounter.seed, encounter),
+    blade: {
+      wear: state.gear.blades[state.gear.blade], grade: state.gear.blade, stone: state.gear.stone,
+    },
+    clock: 0, wall: now,
+  };
+}
+
+function port(state) {
+  requireRule(!state.activity && !state.legacy, 'Finish or leave your current work before booking or buying.');
+}
+
+function spend(state, amount) {
+  requireRule(state.wallet >= amount, 'You need more coins for this.');
+  state.wallet -= amount;
+}
+
+function transferKit(state, requested = {}) {
+  const packed = emptyStock();
+  for (const chemical of Object.keys(CHEMICALS)) {
+    const issue = requested[chemical]?.basic ?? FREE_ISSUE;
+    requireRule(Number.isInteger(issue) && issue >= 0 && issue <= FREE_ISSUE, 'Choose up to two free doses per chemical.');
+    packed[chemical].basic = issue;
+    for (const grade of ['standard', 'premium']) {
+      const count = requested[chemical]?.[grade] ?? 0;
+      requireRule(Number.isInteger(count) && count >= 0 && count <= state.locker[chemical][grade],
+        'That dose is no longer in your locker.');
+      packed[chemical][grade] = count;
+      state.locker[chemical][grade] -= count;
+    }
+    requireRule(Object.values(packed[chemical]).reduce((sum, dose) => sum + dose, 0) <= PACK_LIMIT,
+      'Only four doses of each chemical fit.');
+  }
+  return packed;
+}
+
+function newActivity(state, kind) {
+  random(state);
+  return {
+    id: `${kind}-${++state.serial}`, kind, rng: state.rng, sequence: 0, candidate: null,
+    working: null, selected: { diffuser: 'basic', fazer: 'basic' }, used: emptyStock(),
+    decisions: [], goalBefore: goalProgress(state)?.current ?? null,
+  };
+}
+
+function finishSolo(state) {
+  const trip = state.activity;
+  const used = trip.used;
+  for (const chemical of Object.keys(CHEMICALS)) {
+    for (const grade of ['standard', 'premium']) state.locker[chemical][grade] += trip.packed[chemical][grade];
+  }
+  for (const id of trip.cargo) state.pearls[id].status = 'dealer';
+  state.receipts.push({
+    id: trip.id, kind: 'solo', route: trip.route, terms: trip.terms, condition: trip.condition, seed: trip.seed,
+    packing: trip.outbound, used, finds: trip.cargo, searches: trip.terms.searches - trip.remaining,
+    decisions: trip.decisions, gross: trip.cargo.reduce((sum, id) => sum + state.pearls[id].offer, 0),
+    realized: 0, goalBefore: trip.goalBefore, goalAfter: goalProgress(state)?.current ?? null,
+  });
+  state.activity = null;
+  state.offers[trip.route] = forecast(state, trip.route);
+}
+
+export function shiftTotals(terms, results) {
+  const counts = { pristine: 0, sound: 0, clouded: 0, ruined: 0 };
+  for (const result of results) counts[result.grade]++;
+  const accepted = counts.pristine + counts.sound + counts.clouded;
+  const pay = accepted * terms.pay + counts.pristine * terms.bonus;
+  const rep = Object.entries(counts).reduce((sum, [grade, count]) => sum + count * terms.rep[grade], 0);
+  return { ...counts, accepted, pay, rep };
+}
+
+function finishShift(state) {
+  const shift = state.activity;
+  const results = shift.results;
+  const totals = shiftTotals(shift.terms, results);
+  const oldRep = state.reputation;
+  state.wallet += totals.pay;
+  state.reputation = clamp(oldRep + totals.rep, 0, 100);
+  const notable = [...results].sort((a, b) => Math.abs(shift.terms.rep[b.grade]) - Math.abs(shift.terms.rep[a.grade]))[0];
+  state.receipts.push({
+    id: shift.id, kind: 'crew', contract: shift.contract, terms: shift.terms, seed: shift.seed,
+    totals, reputationChange: state.reputation - oldRep, results, notable: notable?.id ?? null,
+    decisions: shift.decisions, goalBefore: shift.goalBefore, goalAfter: goalProgress(state)?.current ?? null,
+  });
+  state.activity = null;
+}
+
+function updateQueue(state, now) {
+  const shift = state.activity;
+  if (now >= shift.endAt) finishShift(state);
+  else shift.candidate = drawNode(state, shift.terms.weights);
+}
+
+function finishNode(state, appraisal, now, injury = null) {
+  const activity = state.activity;
+  const { encounter } = activity.working;
+  const id = encounter.id;
+  const grade = gradeOf(appraisal);
+  const discovery = state.journal[id];
+  discovery.outcome = grade;
+  discovery.appraisal = appraisal;
+  discovery.injury = injury;
+  if (activity.kind === 'solo' && grade !== 'ruined') {
+    state.pearls[id] = {
+      id, seed: encounter.seed, origin: 'solo', route: activity.route, trip: activity.id, discovery: id,
+      status: 'cargo', offer: offerFor(appraisal), appraisal,
+    };
+    activity.cargo.push(id);
+  } else if (activity.kind === 'crew') {
+    activity.results.push({ id, grade });
+  }
+  activity.working = null;
+  if (activity.kind === 'crew') updateQueue(state, now);
+}
+
+function abandon(state) {
+  const activity = state.activity;
+  if (!activity.working) return;
+  const id = activity.working.encounter.id;
+  activity.decisions.push('Abandoned a working specimen');
+  const rupture = activity.working.bench.harvest.rupture;
+  state.journal[id].outcome = activity.kind === 'crew' || rupture ? 'ruined' : 'Abandoned';
+  state.journal[id].injury = rupture?.wound ?? 'Work stopped before the specimen was packed.';
+  if (activity.kind === 'crew') activity.results.push({ id, grade: 'ruined' });
+  activity.working = null;
+}
+
+function updateWear(state, bench) {
+  requireRule(bench && Number.isFinite(bench.blade?.wear), 'The bench snapshot is unavailable.');
+  state.gear.blades[state.gear.blade] = clamp(bench.blade.wear);
+}
+
+function ownsPearl(state, id) {
+  const pearl = state.pearls[id];
+  requireRule(pearl && ['dealer', 'kept'].includes(pearl.status), 'That pearl is no longer available.');
+  return pearl;
+}
+
+function sell(state, pearl, proceeds, status = 'sold') {
+  pearl.status = status;
+  pearl.proceeds = proceeds;
+  state.wallet += proceeds;
+  if (pearl.origin === 'solo' && ['sound', 'pristine'].includes(gradeOf(pearl.appraisal))) {
+    state.reputation = Math.min(100, state.reputation + 1);
+  }
+  const discovery = state.journal[pearl.discovery];
+  if (discovery) discovery.disposition = status;
+  const receipt = state.receipts.find(({ id }) => id === pearl.trip);
+  if (receipt) {
+    receipt.realized += proceeds;
+    receipt.goalAfter = goalProgress(state)?.current ?? null;
+  }
+}
+
+function issueOrder(state) {
+  const keys = Object.keys(ORDERS);
+  const index = state.orderSerial++;
+  return { id: `order-${state.orderSerial}`, template: keys[index % keys.length] };
+}
+
+export function goalProgress(state, goal = state.goal) {
+  if (!goal) return null;
+  if (goal.type === 'case') return goal.capacity <= state.capacity
+    ? { current: goal.price, target: goal.price, caption: `${goal.capacity}-slot case installed` }
+    : { current: Math.min(state.wallet, goal.price), target: goal.price, caption: `Save for a ${goal.capacity}-slot case` };
+  if (goal.type === 'crew') {
+    const job = CONTRACTS[goal.id];
+    return { current: Math.min(state.reputation, job.required), target: job.required, caption: `Earn an invitation to ${job.name}` };
+  }
+  if (goal.type === 'order') {
+    const order = goal.order;
+    const terms = ORDERS[order.template];
+    const count = goal.fulfilled ? terms.count : Object.values(state.pearls).filter((pearl) => eligibleForOrder(pearl, order)).length;
+    return { current: Math.min(count, terms.count), target: terms.count, caption: terms.name };
+  }
+  return null;
+}
+
+const actions = {
+  depart(state, { route, packing }) {
+    port(state);
+    requireRule(valid(ROUTES, route), 'Choose a listed route.');
+    const terms = structuredClone(ROUTES[route]);
+    terms.searches = routeSearches(terms, state.capacity);
+    spend(state, terms.fare);
+    const packed = transferKit(state, packing);
+    const activity = newActivity(state, 'solo');
+    const first = state.soloTrips++ === 0;
+    state.activity = {
+      ...activity, route, terms, seed: activity.rng, condition: state.offers[route].condition, packed,
+      outbound: structuredClone(packed), cargo: [], remaining: terms.searches,
+      first: first && route === 'local', observation: null,
+    };
+    for (const chemical of Object.keys(CHEMICALS)) {
+      state.activity.selected[chemical] = Object.keys(GRADES).find((grade) => packed[chemical][grade]) ?? 'basic';
+    }
+  },
+
+  search(state) {
+    const trip = state.activity;
+    requireRule(trip?.kind === 'solo' && !trip.candidate && !trip.working, 'Finish this encounter before searching again.');
+    requireRule(trip.remaining > 0 && trip.cargo.length < state.capacity, 'It’s time to return to port.');
+    const guaranteed = trip.first && trip.remaining === trip.terms.searches;
+    trip.remaining--;
+    const found = random(trip) < trip.terms.chance || guaranteed;
+    trip.candidate = found ? drawNode(state, trip.terms.weights, guaranteed) : null;
+    trip.observation = found ? null : trip.terms.empty;
+  },
+
+  pass(state, { id }) {
+    const trip = state.activity;
+    requireRule(trip?.kind === 'solo' && trip.candidate?.id === id, 'That specimen has already been passed.');
+    state.journal[id].outcome = 'Passed';
+    trip.decisions.push(`Passed ${NESTS[trip.candidate.presentation].name.toLowerCase()}`);
+    trip.candidate = null;
+  },
+
+  take(state, { id }, now) {
+    const activity = state.activity;
+    requireRule(id && activity?.candidate?.id === id && !activity.working, 'That specimen is no longer on the pad.');
+    requireRule(activity.kind === 'solo' ? activity.cargo.length < state.capacity : now < activity.endAt,
+      activity.kind === 'solo' ? 'Your case is full.' : 'The horn has sounded.');
+    const encounter = activity.candidate;
+    activity.working = { encounter, bench: createEncounterBench(state, encounter, now), applications: [] };
+    activity.candidate = null;
+    state.journal[id].outcome = 'Working';
+  },
+
+  saveBench(state, { id, bench }) {
+    const working = state.activity?.working;
+    requireRule(working && working.encounter.id === id && bench?.id === id, 'This specimen is no longer active.');
+    updateWear(state, bench);
+    working.bench = bench;
+  },
+
+  dose(state, { id, chemical, grade, application }) {
+    const activity = state.activity;
+    requireRule(id && activity?.working?.encounter.id === id && valid(CHEMICALS, chemical) && valid(GRADES, grade),
+      'The application has ended.');
+    requireRule(typeof application === 'string' && application.length > 0, 'The application has no identity.');
+    requireRule(activity.selected[chemical] === grade, 'That grade is no longer selected.');
+    if (activity.kind === 'solo') {
+      requireRule(activity.packed[chemical][grade] > 0, 'That chemical is empty. Switch grades or carry on without it.');
+      activity.packed[chemical][grade]--;
+    } else requireRule(grade === 'standard', 'The crew issues standard supplies.');
+    activity.used[chemical][grade]++;
+    (activity.working.applications ??= []).push(application);
+  },
+
+  selectGrade(state, { id, chemical, grade }) {
+    const activity = state.activity;
+    requireRule(activity?.kind === 'solo' && activity.working?.encounter.id === id
+      && valid(CHEMICALS, chemical) && valid(GRADES, grade) && activity.packed[chemical][grade] > 0,
+    'That grade isn’t packed.');
+    if (activity.selected[chemical] !== grade) activity.decisions.push(`Switched ${chemical} to ${grade}`);
+    activity.selected[chemical] = grade;
+  },
+
+  finish(state, { id, bench }, now) {
+    requireRule(id && state.activity?.working?.encounter.id === id && bench?.id === id
+      && bench.harvest?.stage === 'stored' && bench.harvest.appraisal, 'This result has already been filed.');
+    updateWear(state, bench);
+    finishNode(state, bench.harvest.appraisal, now, bench.harvest.rupture?.wound ?? null);
+  },
+
+  discard(state, { id, confirmed }, now) {
+    requireRule(id && state.activity?.working?.encounter.id === id && confirmed, 'Confirm leaving the working specimen.');
+    abandon(state);
+    if (state.activity.kind === 'crew') updateQueue(state, now);
+  },
+
+  leave(state, { confirmed = false }) {
+    requireRule(state.activity, 'You are already at port.');
+    requireRule(!state.activity.working || confirmed, 'Confirm abandoning the working specimen.');
+    abandon(state);
+    state.activity.decisions.push(state.activity.kind === 'solo' ? 'Returned to port' : 'Ended the shift');
+    if (state.activity.kind === 'solo') finishSolo(state);
+    else finishShift(state);
+  },
+
+  hire(state, { contract }, now) {
+    port(state);
+    requireRule(valid(CONTRACTS, contract) && state.reputation >= CONTRACTS[contract].required,
+      'You haven’t earned this invitation.');
+    const terms = structuredClone(CONTRACTS[contract]);
+    const activity = newActivity(state, 'crew');
+    state.activity = {
+      ...activity, contract, terms, condition: 'ordinary', seed: activity.rng, endAt: now + terms.seconds * 1000,
+      results: [], selected: { diffuser: 'standard', fazer: 'standard' },
+      brief: terms.briefs[Math.floor(random(activity) * terms.briefs.length)],
+    };
+    state.activity.candidate = drawNode(state, terms.weights);
+  },
+
+  tick(state, _, now) {
+    const shift = state.activity;
+    if (shift?.kind === 'crew' && now >= shift.endAt && !shift.working) finishShift(state);
+  },
+
+  buyDose(state, { chemical, grade }) {
+    port(state);
+    requireRule(valid(CHEMICALS, chemical) && valid(GRADES, grade) && GRADES[grade].price > 0, 'Choose paid supplies.');
+    spend(state, GRADES[grade].price);
+    state.locker[chemical][grade]++;
+  },
+
+  buyCase(state, { capacity }) {
+    port(state);
+    const price = CASE_PRICES[state.capacity - 1];
+    requireRule(price && capacity === state.capacity + 1, 'Only the next case size is available.');
+    spend(state, price);
+    state.capacity++;
+  },
+
+  equip(state, { kind, id, buy = false }) {
+    port(state);
+    requireRule(['blade', 'stone'].includes(kind), 'Choose a tool.');
+    const blade = kind === 'blade';
+    const catalog = blade ? BLADES : STONES;
+    requireRule(valid(catalog, id), 'Choose a listed tool.');
+    const owned = blade ? valid(state.gear.blades, id) : state.gear.stones.includes(id);
+    if (!owned) {
+      requireRule(buy, 'Buy this tool before equipping it.');
+      spend(state, catalog[id].price);
+      if (blade) state.gear.blades[id] = 0;
+      else state.gear.stones.push(id);
+    }
+    state.gear[kind] = id;
+  },
+
+  keep(state, { id }) {
+    port(state);
+    const pearl = ownsPearl(state, id);
+    pearl.status = 'kept';
+    if (state.journal[pearl.discovery]) state.journal[pearl.discovery].disposition = 'kept';
+  },
+
+  sell(state, { id }) {
+    port(state);
+    const pearl = ownsPearl(state, id);
+    sell(state, pearl, pearl.offer);
+  },
+
+  openOrder(state) {
+    port(state);
+    state.order ??= issueOrder(state);
+  },
+
+  declineOrder(state, { id }) {
+    port(state);
+    requireRule(state.order?.id === id, 'That order is no longer posted.');
+    if (state.goal?.type === 'order' && state.goal.order.id === id) state.goal = null;
+    state.order = issueOrder(state);
+  },
+
+  fillOrder(state, { id, items }) {
+    port(state);
+    const order = state.order;
+    requireRule(order?.id === id && Array.isArray(items)
+      && new Set(items).size === ORDERS[order.template].count && items.length === ORDERS[order.template].count,
+    'Choose the stated number of distinct pearls.');
+    const pearls = items.map((item) => ownsPearl(state, item));
+    requireRule(pearls.every((pearl) => eligibleForOrder(pearl, order)), 'One pearl no longer matches the order.');
+    const { bonus } = orderTotal(pearls, order);
+    if (state.goal?.type === 'order' && state.goal.order.id === id) state.goal.fulfilled = true;
+    const perPearl = Math.floor(bonus / pearls.length);
+    for (const [index, pearl] of pearls.entries()) sell(state, pearl,
+      pearl.offer + perPearl + (index < bonus % pearls.length ? 1 : 0), 'commission');
+    state.order = issueOrder(state);
+  },
+
+  pin(state, { goal }) {
+    port(state);
+    if (goal === 'case') {
+      requireRule(state.capacity < 6, 'Your case is at full capacity.');
+      state.goal = { type: 'case', capacity: state.capacity + 1, price: CASE_PRICES[state.capacity - 1] };
+    } else if (goal === 'order') {
+      requireRule(state.order, 'Visit the dealer to see the order.');
+      state.goal = { type: 'order', order: structuredClone(state.order), fulfilled: false };
+    } else if (goal === 'freight' || goal === 'jeweler') {
+      state.goal = { type: 'crew', id: goal };
+    } else if (goal === null) state.goal = null;
+    else throw new CareerRuleError('Choose an available goal.');
+  },
+
+  preferences(state, { name, value }) {
+    requireRule(valid(state.settings, name) && typeof value === 'boolean', 'Unknown preference.');
+    state.settings[name] = value;
+  },
+
+  saveLegacy(state, { bench }) {
+    requireRule(state.legacy?.id === bench?.id, 'The old harvest has already been filed.');
+    updateWear(state, bench);
+    state.legacy = bench;
+  },
+
+  finishLegacy(state, { bench }) {
+    requireRule(state.legacy?.id === bench?.id && bench.harvest?.appraisal, 'The old harvest has already been filed.');
+    updateWear(state, bench);
+    const appraisal = bench.harvest.appraisal;
+    const id = `legacy/${bench.id}`;
+    if (appraisal.outcome !== 'Ruined' && !state.pearls[id]) {
+      state.pearls[id] = { id, origin: 'legacy', seed: bench.specimen.seed, status: 'kept', offer: offerFor(appraisal), appraisal };
+    }
+    state.legacy = null;
+  },
+
+  leaveLegacy(state, { confirmed }) {
+    requireRule(state.legacy && confirmed, 'Confirm leaving the saved specimen.');
+    state.legacy = null;
+  },
+};
+
+export function applyCareer(state, action, now = Date.now()) {
+  requireRule(valid(actions, action.type), 'Unknown career action.');
+  if (action.type === 'tick' && !(state.activity?.kind === 'crew'
+    && !state.activity.working && now >= state.activity.endAt)) return state;
+  const working = state.activity?.working;
+  if (action.type === 'dose' && working && working.encounter.id === action.id
+    && working.applications?.includes(action.application)) return state;
+  const next = structuredClone(state);
+  actions[action.type](next, structuredClone(action), now);
+  next.revision++;
+  return next;
+}

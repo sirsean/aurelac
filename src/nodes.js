@@ -34,6 +34,22 @@ export const NODES = [
     ],
   },
   {
+    seed: 263,
+    name: 'Unusual node',
+    rarity: 'Unusual',
+    pearl: { size: 'Medium', diameter: 21, amberDepth: 78, clarity: 95, scale: 0.9, color: 'honey' },
+    shell: { art: 'unusual', width: 0.96, height: 0.95, colors: ['#d6b99a', '#a28166', '#654d43'] },
+    timing: { cycle: 2570, slack: 850, stagger: 395 },
+    foldContrast: 0.86,
+    blisters: [
+      { along: 0.18, across: -0.18, angle: 0.95 },
+      { along: 0.33, across: 0.46, angle: -0.5 },
+      { along: 0.51, across: -0.46, angle: 2.03 },
+      { along: 0.68, across: 0.40, angle: -1.12 },
+      { along: 0.81, across: -0.12, angle: 0.38 },
+    ],
+  },
+  {
     seed: 391,
     name: 'Rare node',
     rarity: 'Rare',

@@ -20,18 +20,19 @@ export const COATING_PATCHES = [
   { x: 16, y: 16, radius: 12 }, { x: -1, y: 27, radius: 10 },
 ];
 
-export function createHarvest(seed = COMMON_NODE.seed, { undercoatPatch = -1, pattern = seed } = {}) {
+export function createHarvest(seed = COMMON_NODE.seed, { undercoatPatch = -1, pattern = seed, intrinsic } = {}) {
   const node = nodeFor(seed);
+  const pearl = { ...node.pearl, ...intrinsic };
   return {
     seed: node.seed,
     stage: 'membrane',
     opening: null,
     pocket: null,
     blisters: [],
-    intrinsic: node.pearl,
+    intrinsic: pearl,
     damage: { membrane: 0, scars: [], chipped: false },
     pearl: {
-      rotation: 0, position: PEARL_CENTER, scale: node.pearl.scale, pattern,
+      rotation: 0, position: PEARL_CENTER, scale: pearl.scale, pattern,
       coating: COATING_PATCHES.map((_, index) => ({
         treatment: 0, amount: 1, undercoat: index === undercoatPatch ? 0.38 : 0,
       })),
@@ -50,6 +51,7 @@ export function openBlisters(harvest, specimen, time) {
   const node = nodeFor(specimen.seed);
   const { seam } = layoutFor(specimen);
   harvest.layoutSeed = specimen.layoutSeed;
+  harvest.presentation = specimen.presentation;
   harvest.opening = opening;
   harvest.pocket = offset(seam[Math.round((opening.start + opening.end) / 2)], 5);
   harvest.damage.incisionNicks = specimen.nicks.length;
@@ -118,26 +120,67 @@ export function dragClearsOpening(harvest, location) {
   return distance(location, seam[index]) > openingHalfWidth(opening, index) + 10;
 }
 
+function coatingCenter(pearl, patch) {
+  const cosine = Math.cos(pearl.rotation);
+  const sine = Math.sin(pearl.rotation);
+  return point(pearl.position.x + (patch.x * cosine - patch.y * sine) * pearl.scale,
+    pearl.position.y + (patch.x * sine + patch.y * cosine) * pearl.scale);
+}
+
 function sprayPearl(pearl, gesture, location, time) {
-  const elapsed = clamp(time - gesture.sprayTime, 0, 80);
+  const application = gesture.application;
+  const elapsed = clamp(time - gesture.sprayTime, 0, Math.min(80, application?.remaining ?? Infinity));
   gesture.sprayTime = Math.max(time, gesture.sprayTime);
-  gesture.sprayContact = distance(location, pearl.position) <= 35 * pearl.scale ? location : null;
+  gesture.sprayContact = sprayContact(pearl, location, application);
   if (elapsed > 0) {
     const samples = Math.max(1, Math.ceil(distance(gesture.last, location) / 4));
     for (let sample = 0; sample < samples; sample++) {
       const contact = between(gesture.last, location, (sample + 0.5) / samples);
-      if (distance(contact, pearl.position) > 35 * pearl.scale) continue;
+      if (!sprayContact(pearl, contact, application)) continue;
       for (const [index, patch] of COATING_PATCHES.entries()) {
         const coating = pearl.coating[index];
         if (!coating.amount || coating.treatment === 1) continue;
-        const center = point(pearl.position.x + patch.x * pearl.scale, pearl.position.y + patch.y * pearl.scale);
-        const reach = (21 + patch.radius * 0.35) * pearl.scale;
+        const center = coatingCenter(pearl, patch);
+        const reach = (21 + patch.radius * 0.35) * pearl.scale * (application?.grade.sprayReach ?? 1);
         const coverage = Math.max(0, 1 - (distance(contact, center) / reach) ** 2);
         coating.treatment = clamp(coating.treatment + coverage * elapsed / (samples * sprayDuration));
       }
     }
+    if (application?.used) {
+      if (gesture.sprayContact) pearl.film = clamp((pearl.film ?? 0)
+        + elapsed / application.grade.sprayBudget * application.grade.rollFilm, 0, 0.65);
+      application.remaining -= elapsed;
+    }
   }
   return gesture.sprayContact ? 'fazer' : null;
+}
+
+function sprayContact(pearl, location, application) {
+  if (distance(location, pearl.position) > 35 * pearl.scale || application?.remaining <= 0 || application?.denied) return null;
+  if (application && !application.used) {
+    if (pearl.coating.every(({ amount, treatment }) => !amount || treatment === 1)) return null;
+    application.used = application.take();
+    application.denied = !application.used;
+    if (application.denied) return null;
+  }
+  return location;
+}
+
+function rollFilm(pearl, turn) {
+  let flow = Math.min(pearl.film ?? 0, Math.abs(turn) * 0.26);
+  if (flow <= 0) return null;
+  const patches = COATING_PATCHES.map((patch, index) => ({
+    y: coatingCenter(pearl, patch).y, coating: pearl.coating[index],
+  })).filter(({ coating }) => coating.amount > 0 && coating.treatment < 1).sort((left, right) => right.y - left.y);
+  const start = flow;
+  for (const { coating } of patches) {
+    const transfer = Math.min(flow, 1 - coating.treatment);
+    coating.treatment = clamp(coating.treatment + transfer);
+    flow -= transfer;
+    if (flow <= 0) break;
+  }
+  pearl.film -= start - flow;
+  return flow < start ? 'film-rolled' : null;
 }
 
 function wipePearl(pearl, from, to) {
@@ -151,7 +194,7 @@ function wipePearl(pearl, from, to) {
     if (distance(contact, pearl.position) > 35 * pearl.scale) continue;
     for (const [index, patch] of COATING_PATCHES.entries()) {
       const coating = pearl.coating[index];
-      const center = point(pearl.position.x + patch.x * pearl.scale, pearl.position.y + patch.y * pearl.scale);
+      const center = coatingCenter(pearl, patch);
       const reach = (patch.radius + 10) * pearl.scale;
       const gap = distance(contact, center);
       if (gap >= reach || coating.amount === 0) continue;
@@ -183,7 +226,7 @@ export function casePlacement(location) {
   return gap <= 43 ? 'rim' : 'tray';
 }
 
-export function beginHarvestGesture(harvest, tool, location, blade, time = 0) {
+export function beginHarvestGesture(harvest, tool, location, blade, time = 0, application) {
   if (harvest.stage === 'blisters') {
     if (tool !== 'blade' && tool !== 'grip') return null;
     const blister = findBlister(harvest, location, tool);
@@ -192,8 +235,8 @@ export function beginHarvestGesture(harvest, tool, location, blade, time = 0) {
   }
   if (harvest.stage !== 'pearl' || distance(location, harvest.pearl.position) > Math.max(34, 38 * harvest.pearl.scale)) return null;
   if (tool === 'fazer') {
-    const sprayContact = distance(location, harvest.pearl.position) <= 35 * harvest.pearl.scale ? location : null;
-    return { tool, last: location, finished: false, sprayContact, sprayTime: time };
+    return { tool, last: location, finished: false, sprayContact: sprayContact(harvest.pearl, location, application),
+      sprayTime: time, application };
   }
   if (tool === 'case') {
     const { x, y } = harvest.pearl.position;
@@ -202,6 +245,7 @@ export function beginHarvestGesture(harvest, tool, location, blade, time = 0) {
   if (tool === 'wipe') {
     return { tool, last: location, finished: false, roll: pearlIsClean(harvest) };
   }
+  if (tool === 'roll') return { tool, last: location, finished: false, roll: true };
   return null;
 }
 
@@ -278,7 +322,9 @@ export function moveHarvestGesture(harvest, gesture, location, time) {
   } else if (gesture.tool === 'fazer') {
     result = sprayPearl(pearl, gesture, location, time);
   } else if (gesture.roll) {
-    pearl.rotation += (location.x - gesture.last.x) / 33 + (location.y - gesture.last.y) / 80;
+    const turn = (location.x - gesture.last.x) / 33 + (location.y - gesture.last.y) / 80;
+    pearl.rotation += turn;
+    if (gesture.tool === 'roll') result = rollFilm(pearl, turn);
   } else {
     result = wipePearl(pearl, gesture.last, location);
     if (result === 'coating-wiped' && pearlIsClean(harvest)) result = 'pearl-clean';
@@ -349,6 +395,7 @@ export function storeHarvest(harvest) {
     outcome, size: intrinsic.size, diameter: intrinsic.diameter, amberDepth: intrinsic.amberDepth, clarity,
     pattern: harvest.pearl.pattern,
     observation: observations.join(' ') || 'Clear under the work light.',
+    ...(intrinsic.depth ? { depth: intrinsic.depth } : {}),
   };
   if (!ruined) harvest.appraisal.surface = pearlSurface(harvest);
   harvest.stage = 'stored';

@@ -184,7 +184,7 @@ test('five blisters have different fold angles and the first cut can pause and r
     relaxedTime(first)).event, 'blister-cut');
 });
 
-test('all three nodes have workable blisters and retain independent pearl and timing properties', () => {
+test('all four nodes have workable blisters and retain independent pearl and timing properties', () => {
   for (const node of NODES) {
     const harvest = bench(node.seed);
     const first = harvest.blisters[0];
@@ -200,7 +200,7 @@ test('all three nodes have workable blisters and retain independent pearl and ti
     assert.equal(appraisal.amberDepth, node.pearl.amberDepth);
     assert.equal(appraisal.clarity, node.pearl.clarity);
   }
-  assert.equal(new Set(NODES.map(({ pearl }) => pearl.diameter)).size, 3);
+  assert.equal(new Set(NODES.map(({ pearl }) => pearl.diameter)).size, 4);
   assert.equal(new Set(NODES.map(({ pearl }) => pearl.color)).size, 3);
   assert.ok(NODES.at(-1).timing.slack < COMMON_NODE.timing.slack);
 });

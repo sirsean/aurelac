@@ -1,0 +1,290 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { chromium } from 'playwright';
+import { BOARD, layoutFor, between, point } from '../src/geometry.js';
+import { CASE_CENTER, PEARL_CENTER, blisterFold } from '../src/harvest.js';
+import { applyCareer, createCareer, emptyStock } from '../src/career/model.js';
+import { eligibleForOrder, orderTotal } from '../src/career/economy.js';
+import { CAREER_KEY } from '../src/career/store.js';
+import { peelHandle, peelFront } from '../src/specimen.js';
+import { harvestWithGestures, lastContact } from './fixtures/career-harvest.mjs';
+
+const url = process.env.AURELAC_TEST_URL ?? 'http://127.0.0.1:3000';
+const browser = await chromium.launch({
+  executablePath: process.env.AURELAC_CHROMIUM ?? (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined),
+});
+const page = await browser.newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+const cdp = await page.context().newCDPSession(page);
+const errors = [];
+page.on('pageerror', (error) => errors.push(error.message));
+
+const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' });
+const tap = (name) => button(name).tap();
+const saved = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), CAREER_KEY);
+const working = async () => (await saved()).activity.working.bench;
+const screenshot = (name) => page.screenshot({ path: `playtest-results/career-${name}.png` });
+const status = (text, timeout = 2500) =>
+  page.waitForFunction((needle) => document.querySelector('#feedback').textContent.includes(needle), text, { timeout });
+
+async function touch(path, dwell = 0) {
+  const frame = await page.locator('#specimen').boundingBox();
+  const points = path.map(({ x, y }) => ({ x: frame.x + x * frame.width / BOARD.width, y: frame.y + y * frame.height / BOARD.height }));
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [points[0]] });
+    for (const point of points.slice(1)) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] });
+    if (dwell) await page.waitForTimeout(dwell);
+  } finally {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+}
+
+async function tool(name) {
+  if (await button(name).getAttribute('aria-pressed') !== 'true') await tap(name);
+}
+
+async function harvestOne({ crew = false, salvage = false } = {}) {
+  const start = Date.now();
+  await page.getByRole('heading', { name: 'Harvest bench', exact: true }).waitFor();
+  const { specimen, id } = await working();
+  const { seam, anchors } = layoutFor(specimen);
+  await tool('Blade');
+  await touch(seam.slice(1, -1).filter((_, index) => index % 2 === 0));
+  await status('Pink tissue is exposed');
+  // A dry contact on the tray spends nothing and the committed cut survives reload.
+  const before = (await saved()).activity.packed?.diffuser.basic;
+  await tool('Diffuser');
+  await touch([point(18, 27)]);
+  if (!crew) assert.equal((await saved()).activity.packed.diffuser.basic, before);
+  await page.reload();
+  await status('Harvest resumed');
+  assert.equal((await working()).id, id);
+
+  while ((await working()).harvest.stage === 'membrane') {
+    const node = (await working()).specimen;
+    const index = peelFront(node);
+    const anchor = anchors[index];
+    if (!salvage || index === 0) {
+      await tool('Diffuser');
+      const first = Math.round(anchor.seamT * 64);
+      const last = Math.round(anchors[anchor.end - 1].seamT * 64);
+      const sweep = seam.slice(last - 4, first + 5).reverse();
+      await touch([...sweep, ...sweep.slice(0, -1).reverse()]);
+    }
+    const { specimen: dressed } = await working();
+    const handle = peelHandle(dressed);
+    await tool('Grip');
+    await touch(Array.from({ length: 19 }, (_, count) => point(
+      handle.x + anchor.direction.x * count * 3.5, handle.y + anchor.direction.y * count * 3.5,
+    )), 160);
+    const advanced = await working();
+    assert.notEqual(peelFront(advanced.specimen), index, await page.locator('#feedback').textContent());
+  }
+
+  for (const blister of (await working()).harvest.blisters) {
+    await tool('Blade');
+    await page.waitForFunction(({ started, timing, index }) => {
+      const phase = (Math.max(0, performance.now() - started) + timing.stagger * index) % timing.cycle;
+      return phase >= 30 && phase < timing.slack * 0.46;
+    }, blister, { timeout: blister.timing.cycle + 1800 });
+    await touch(Array.from({ length: 12 }, (_, index) => blisterFold(blister, index / 11)));
+    await status('fold is free');
+    await tool('Grip');
+    const outside = lastContact((await working()).harvest, blister.center);
+    await touch(Array.from({ length: 9 }, (_, index) => between(blister.center, outside, index / 8)));
+  }
+
+  await status('root pearl is exposed');
+  await tool('Fazer');
+  const scale = (await working()).harvest.pearl.scale;
+  for (const y of (salvage ? [-9] : [-9, 13])) {
+    await tool('Fazer');
+    await touch([point(PEARL_CENTER.x, PEARL_CENTER.y + y * scale)], 1620);
+    if (crew && salvage) {
+      const used = (await saved()).activity.used.fazer.standard;
+      await tool('Roll');
+      await touch([PEARL_CENTER, point(PEARL_CENTER.x + 23, PEARL_CENTER.y)]);
+      assert.equal((await saved()).activity.used.fazer.standard, used);
+    }
+    const wipe = page.getByRole('button', { name: 'Wipe', exact: true });
+    if (!await wipe.isVisible()) break;
+    await tool('Wipe');
+    for (const y of [-22, -11, 0, 10, 21, 27]) {
+      const left = point(PEARL_CENTER.x - 23 * scale, PEARL_CENTER.y + y * scale);
+      const right = point(PEARL_CENTER.x + 23 * scale, left.y);
+      await touch([left, right, left, right, left]);
+    }
+  }
+  await tool('Case');
+  await touch(Array.from({ length: 12 }, (_, index) => between(PEARL_CENTER, CASE_CENTER, index / 11)));
+  await status('sits flat');
+  const close = await button('Close case').boundingBox();
+  assert.ok(close.y + close.height <= page.viewportSize().height);
+  await tap('Close case');
+  const outcome = await page.locator('#appraisal [data-appraisal="outcome"]').textContent();
+  await screenshot(crew ? 'crew-appraisal' : 'solo-appraisal');
+  await tap('Continue');
+  await page.locator('#career-screen:visible').waitFor();
+  return { id, outcome, seconds: (Date.now() - start) / 1000 };
+}
+
+async function checkMatureCareer() {
+  const step = (save, type, fields = {}) => applyCareer(save, { type, ...fields }, 0);
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    let state = createCareer(11805);
+    state.wallet = 500;
+    state.soloTrips = 1;
+    for (let capacity = 2; capacity <= 6; capacity++) state = step(state, 'buyCase', { capacity });
+    const packed = emptyStock();
+    for (const chemical of Object.keys(packed)) {
+      state = step(state, 'buyDose', { chemical, grade: 'standard' });
+      packed[chemical].basic = 2;
+      packed[chemical].standard = 1;
+    }
+    state = step(step(state, 'openOrder'), 'depart', { route: 'flats', packing: packed });
+    while (state.activity.remaining && state.activity.cargo.length < 6) {
+      state = step(state, 'search');
+      if (!state.activity.candidate) continue;
+      state = step(state, 'take', { id: state.activity.candidate.id });
+      const grades = state.activity.working.encounter.presentation === 'tight'
+        ? ['standard', 'basic'] : ['basic', 'standard'];
+      state = harvestWithGestures(state, { diffuser: grades, fazer: grades, depth: 3 }).state;
+    }
+    state = step(state, 'leave');
+    assert.equal(state.receipts.at(-1).finds.length, 6);
+    const matches = Object.values(state.pearls).filter((pearl) => eligibleForOrder(pearl, state.order));
+    assert.ok(matches.length >= 2);
+    const pair = matches.slice(0, 2);
+    state = step(state, 'keep', { id: pair[0].id });
+    const keptOutsideOrder = Object.values(state.pearls).find((pearl) => !pair.some(({ id }) => id === pearl.id));
+    state = step(state, 'keep', { id: keptOutsideOrder.id });
+    const { base, bonus } = orderTotal(pair, state.order);
+    const mature = await context.newPage();
+    await context.addInitScript(({ key, snapshot }) => {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(snapshot));
+    }, { key: CAREER_KEY, snapshot: state });
+    await mature.goto(new URL('?view=dealer', url).href);
+    for (const { id } of pair) await mature.locator(`[data-order-item="${id}"]`).check();
+    await mature.getByRole('button', { name: `Fulfill for ${base + bonus} coins` }).tap();
+    await mature.reload();
+    const final = await mature.evaluate((key) => JSON.parse(localStorage.getItem(key)), CAREER_KEY);
+    assert.equal(final.wallet, state.wallet + base + bonus);
+    assert.equal(final.pearls[pair[0].id].status, 'commission');
+    assert.equal(final.pearls[keptOutsideOrder.id].status, 'kept');
+    assert.equal(final.journal[pair[0].id].disposition, 'commission');
+    console.log(`Mature fixture: six actual gesture-model pearls packed, selected commission paid ${base + bonus} coins through the touch UI, unselected favorite retained.`);
+  } finally {
+    await context.close();
+  }
+}
+
+async function checkStorageFailure() {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const owner = await context.newPage();
+    const snapshot = createCareer(33);
+    snapshot.wallet = 8;
+    await context.addInitScript(({ key, snapshot }) => {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(snapshot));
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (name === key && window.fixtureFailSave) throw new DOMException('Fixture', 'QuotaExceededError');
+        return write.call(this, name, value);
+      };
+    }, { key: CAREER_KEY, snapshot });
+    await owner.goto(url);
+    await owner.getByRole('heading', { name: 'Prospecting port' }).waitFor();
+    const viewer = await context.newPage();
+    await viewer.goto(new URL('?view=outfitter', url).href);
+    await viewer.getByText('This career is open in another tab.', { exact: false }).waitFor();
+    const dose = viewer.getByRole('heading', { name: 'Diffuser', exact: true }).locator('..')
+      .getByRole('button', { name: 'Buy · 2 coins', exact: true });
+    assert.ok(await dose.isDisabled());
+    await owner.close();
+    await viewer.getByRole('button', { name: 'Retry save' }).click();
+    await dose.waitFor();
+    await viewer.evaluate(() => { window.fixtureFailSave = true; });
+    await dose.click();
+    await viewer.getByText('The last change could not be saved.', { exact: false }).first().waitFor();
+    const snapshotAt = () => viewer.evaluate((key) => JSON.parse(localStorage.getItem(key)), CAREER_KEY);
+    assert.equal((await snapshotAt()).wallet, 8);
+    assert.equal((await snapshotAt()).locker.diffuser.standard, 0);
+    await viewer.evaluate(() => { window.fixtureFailSave = false; });
+    await viewer.getByRole('button', { name: 'Retry save' }).click();
+    await viewer.waitForFunction((key) => JSON.parse(localStorage.getItem(key)).wallet === 6, CAREER_KEY);
+    assert.equal((await snapshotAt()).locker.diffuser.standard, 1);
+    console.log('Career save retries one atomic purchase after storage returns. The second tab is read-only until the writer exits.');
+  } finally {
+    await context.close();
+  }
+}
+
+try {
+  await mkdir('playtest-results', { recursive: true });
+  await page.addInitScript(({ key, snapshot }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(snapshot));
+  }, { key: CAREER_KEY, snapshot: createCareer(11805) });
+  await page.goto(url);
+  await page.getByRole('heading', { name: 'Prospecting port' }).waitFor();
+  await screenshot('port');
+  await tap(/^Solo /);
+  assert.equal((await saved()).wallet, 0);
+  await screenshot('loadout');
+  await tap('Depart');
+  await tap('Search ground');
+  await page.locator('.encounter-node img').evaluate((image) => image.decode());
+  await screenshot('encounter');
+  const encounter = (await saved()).activity.candidate;
+  await page.reload();
+  assert.deepEqual((await saved()).activity.candidate, encounter);
+  await tap('Harvest');
+  const solo = await harvestOne();
+  assert.equal((await saved()).activity.cargo.length, 1);
+  await tap('Return to port');
+  await tap('Review dealer offers');
+  await page.reload();
+  await page.getByRole('heading', { name: 'Dealer', exact: true }).waitFor();
+  await screenshot('dealer');
+  const first = (await saved()).pearls[solo.id];
+  assert.ok(first.offer >= 18, `First browser offer ${first.offer} from ${solo.outcome}`);
+  await tap('Keep in collection');
+  await tap('Sell for ' + first.offer + ' coins');
+  await page.reload();
+  assert.equal((await saved()).wallet, first.offer);
+  await tap('Port');
+  await tap(/^Outfitter /);
+  await tap('Fit 2 slots');
+  const after = await saved();
+  assert.equal(after.capacity, 2);
+  assert.equal(after.wallet, first.offer - 18);
+  assert.equal(after.journal[solo.id].disposition, 'sold');
+  console.log(`Touch solo seed 11805: ${solo.outcome}, ${first.offer} coins, ${solo.seconds.toFixed(1)} s, case 2 bought, balance ${after.wallet}.`);
+  if (process.env.AURELAC_FIRST_TRIP !== '1') {
+    await tap('Port');
+    await tap(/^Contracts /);
+    await page.locator('[data-act=hire]:enabled').tap();
+    await tap('Take node');
+    const crew = await harvestOne({ crew: true, salvage: true });
+    await tap('End shift');
+    const state = await saved();
+    assert.equal(state.pearls[crew.id], undefined);
+    assert.equal(state.receipts.at(-1).totals.accepted, 1);
+    assert.equal(state.wallet, after.wallet + state.receipts.at(-1).totals.pay);
+    await screenshot('crew-receipt');
+    console.log(`Touch Survey Crew: ${crew.outcome}, ${state.receipts.at(-1).totals.pay} coins, ${crew.seconds.toFixed(1)} s, no personal pearl.`);
+    await button('Collection').first().tap();
+    await tap('Field journal');
+    await page.getByRole('heading', { name: 'Crew discoveries' }).locator('..').getByRole('button').first().tap();
+    await tap('Practice this specimen');
+    await page.getByRole('heading', { name: 'Harvest bench', exact: true }).waitFor();
+    assert.equal((await saved()).wallet, state.wallet);
+    assert.deepEqual((await saved()).pearls, state.pearls);
+    await checkMatureCareer();
+  }
+  await checkStorageFailure();
+  assert.deepEqual(errors, []);
+  console.log(`Career browser passed in Chromium ${browser.version()} at 375 × 812 with CDP touch.`);
+} finally {
+  await browser.close();
+}

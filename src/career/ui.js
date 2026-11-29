@@ -1,0 +1,284 @@
+import { createFeedback } from '../feedback.js';
+import { nodeFor } from '../nodes.js';
+import { drawRecordedPearl, loadPearlIllustration } from '../pearl-render.js';
+import { CHEMICALS, FREE_ISSUE, ORDERS, PACK_LIMIT, ROUTES } from './content.js';
+import { emptyStock } from './model.js';
+import {
+  activityView, collectionView, contractsView, dealerView, keptView, outfitterView, portView, receiptView, soloView,
+} from './views.js';
+import { confirmLeave, escape, goToBench } from './dom.js';
+
+export function startCareerUI(store, params) {
+  const root = document.querySelector('#career-screen');
+  root.hidden = false;
+  document.querySelector('#open-collection').addEventListener('click', () => navigate('collection'));
+  let route = Object.hasOwn(ROUTES, params.get('route')) ? params.get('route') : 'local';
+  let view = params.get('view') ?? 'port';
+  let inspected = params.get('find');
+  let packed = emptyStock();
+  let lastLoadout = null;
+  let selected = new Set();
+  let warning = '';
+  let turn = new Map();
+  let horn = null;
+  let previousActivity = store.state.activity?.id;
+  const settings = { ...store.state.settings };
+  const effects = createFeedback(settings);
+
+  function packDefault(previous) {
+    const stock = emptyStock();
+    for (const chemical of Object.keys(CHEMICALS)) {
+      stock[chemical].basic = previous?.[chemical].basic ?? FREE_ISSUE;
+      for (const grade of ['standard', 'premium']) {
+        stock[chemical][grade] = Math.min(previous?.[chemical][grade] ?? 0, store.state.locker[chemical][grade]);
+      }
+    }
+    return stock;
+  }
+  packed = packDefault();
+
+  function recordDev(action) {
+    if (!import.meta.env.DEV) return;
+    try {
+      const key = 'aurelac.dev.decisions';
+      const log = JSON.parse(sessionStorage.getItem(key) ?? '[]');
+      log.push({ action, view, activity: store.state.activity?.id ?? null, time: Date.now() });
+      sessionStorage.setItem(key, JSON.stringify(log.slice(-250)));
+    } catch { /* Development notes do not affect saves. */ }
+  }
+
+  function dispatch(action, after) {
+    try {
+      store.dispatch(action);
+      recordDev(action.type);
+      warning = '';
+      after?.();
+    } catch (error) {
+      warning = error.message;
+    }
+    render();
+  }
+
+  function navigate(to, id = null) {
+    if (view === 'contracts' && to === 'port') recordDev('left-crew-board');
+    view = to;
+    inspected = id;
+    params.delete('bench');
+    params.set('view', view);
+    if (view === 'solo') params.set('route', route);
+    else params.delete('route');
+    if (view !== 'contracts') params.delete('contract');
+    if (id) params.set('find', id);
+    else params.delete('find');
+    history.replaceState(null, '', `?${params}`);
+    if (view === 'dealer' && !store.state.order && !store.state.activity && !store.state.legacy && !store.problem) {
+      dispatch({ type: 'openOrder' });
+    }
+    render();
+    scrollTo(0, 0);
+  }
+
+  function drawPearls() {
+    for (const canvas of root.querySelectorAll('[data-pearl]')) {
+      const id = canvas.dataset.pearl;
+      const find = store.state.journal[id];
+      const pearl = store.state.pearls[id] ?? find;
+      if (!pearl?.appraisal) continue;
+      const appraisal = { ...pearl.appraisal, diameter: pearl.appraisal.diameter ?? 21 };
+      if (turn.has(id)) appraisal.surface = {
+        ...appraisal.surface, rotation: (appraisal.surface?.rotation ?? 0) + turn.get(id),
+      };
+      drawRecordedPearl(canvas, nodeFor(pearl.seed).pearl, appraisal, canvas.hasAttribute('data-enlarged'));
+      if (find?.injury && typeof find.injury !== 'string') canvas.title = 'Stored specimen injury';
+    }
+  }
+
+  function render() {
+    const state = store.state;
+    Object.assign(settings, state.settings);
+    const routeView = state.activity ? activityView(state) :
+      ({
+        solo: () => soloView(state, route, packed, lastLoadout),
+        dealer: () => dealerView(state, selected),
+        contracts: () => contractsView(state, params.get('contract')),
+        outfitter: () => outfitterView(state),
+        receipt: () => receiptView(state),
+        collection: () => collectionView(state),
+        journal: () => collectionView(state, 'all', inspected),
+        pearl: () => state.pearls[inspected]?.status === 'kept' ? keptView(state.pearls[inspected]) : collectionView(state),
+      }[view]?.() ?? portView(state));
+    const focus = document.activeElement?.dataset;
+    root.innerHTML = `<div class="career-ledger">
+      <span><strong>${state.wallet}</strong> ${state.wallet === 1 ? 'coin' : 'coins'}</span>
+      <span><strong>${state.reputation}</strong> standing</span><span><strong>${state.capacity}</strong> case ${state.capacity === 1 ? 'slot' : 'slots'}</span>
+    </div>${warning ? `<p class="career-warning" role="status">${escape(warning)}</p>` : ''}${routeView}`;
+    if (store.problem) {
+      const available = ['view', 'route', 'route-link', 'repeat', 'repeat-shift', 'find', 'inspect-pearl', 'turn', 'practice', 'practice-find', 'practice-grade'];
+      for (const control of root.querySelectorAll('[data-act]')) {
+        if (!available.includes(control.dataset.act)) control.disabled = true;
+      }
+    }
+    if (focus?.act) {
+      [...root.querySelectorAll('[data-act]')].find((control) =>
+        control.dataset.act === focus.act && control.dataset.value === focus.value)?.focus({ preventScroll: true });
+    }
+    drawPearls();
+    showClock();
+  }
+
+  function showClock() {
+    const run = store.state.activity;
+    if (run?.kind !== 'crew') return;
+    const seconds = Math.max(0, Math.ceil((run.endAt - Date.now()) / 1000));
+    const clock = root.querySelector('[data-shift-clock]');
+    if (clock) clock.textContent = seconds
+      ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : run.working ? 'Last specimen' : 'Shift over';
+    const take = root.querySelector('[data-act="take"]');
+    if (take) take.disabled = !seconds || Boolean(store.problem);
+  }
+
+  function tick() {
+    showClock();
+    const run = store.state.activity;
+    if (run?.kind !== 'crew' || Date.now() < run.endAt) return;
+    if (horn !== run.id) {
+      horn = run.id;
+      effects.play('horn');
+    }
+    if (!run.working && !store.problem) dispatch({ type: 'tick' }, () => navigate('receipt'));
+  }
+
+  const handle = {
+    view: (id) => navigate(id),
+    practice: () => goToBench('practice'),
+    'practice-grade': (grade) => location.assign(`?bench=practice&grade=${grade}`),
+    legacy: () => goToBench('legacy'),
+    'leave-legacy': () => confirmLeave('Leave saved harvest?', 'The working specimen will be discarded.', 'Leave specimen',
+      () => dispatch({ type: 'leaveLegacy', confirmed: true })),
+    route(id) {
+      route = id;
+      lastLoadout = null;
+      navigate('solo');
+    },
+    'route-link'(id) {
+      route = id;
+      packed = packDefault();
+      lastLoadout = null;
+      navigate('solo');
+    },
+    'pack-less'(value) { changePacking(value, -1); },
+    'pack-more'(value) { changePacking(value, 1); },
+    depart() {
+      dispatch({ type: 'depart', route, packing: packed }, () => {
+        effects.play('depart');
+        navigate('field');
+      });
+    },
+    search: () => dispatch({ type: 'search' }),
+    pass: (id) => dispatch({ type: 'pass', id }),
+    take: (id) => dispatch({ type: 'take', id }, () => goToBench('career')),
+    resume: () => goToBench('career'),
+    discard(id) {
+      const run = store.state.activity;
+      confirmLeave('Discard this specimen?', run.kind === 'crew'
+        ? 'The crew records a ruined specimen and deducts standing.'
+        : 'This specimen will stay behind. You can keep searching if you have range.', 'Discard specimen',
+        () => dispatch({ type: 'discard', id, confirmed: true }, () => {
+          if (!store.state.activity) navigate('receipt');
+        }));
+    },
+    leave() {
+      const run = store.state.activity;
+      const leave = () => dispatch({ type: 'leave', confirmed: true }, () => navigate('receipt'));
+      if (!run.working) leave();
+      else confirmLeave('Abandon this specimen?', run.kind === 'crew'
+        ? 'The crew records this specimen as ruined. Its lost standing will appear on the receipt.'
+        : 'The working specimen will be abandoned. Your packed pearls will return safely.', 'Leave specimen', leave);
+    },
+    hire: (contract) => dispatch({ type: 'hire', contract }, () => {
+      effects.play('depart');
+      navigate('field');
+    }),
+    'buy-case': () => dispatch({ type: 'buyCase', capacity: store.state.capacity + 1 }),
+    equip(value) {
+      const [kind, id] = value.split('/');
+      dispatch({ type: 'equip', kind, id, buy: true });
+    },
+    'buy-dose'(value) {
+      const [chemical, grade] = value.split('/');
+      dispatch({ type: 'buyDose', chemical, grade });
+    },
+    keep: (id) => dispatch({ type: 'keep', id }, () => selected.delete(id)),
+    sell: (id) => dispatch({ type: 'sell', id }, () => {
+      selected.delete(id);
+      effects.play('sale');
+      if (view === 'pearl') navigate('collection');
+    }),
+    turn(id) {
+      turn.set(id, (turn.get(id) ?? 0) + Math.PI / 3);
+      drawPearls();
+    },
+    'fill-order'(id) {
+      dispatch({ type: 'fillOrder', id, items: [...selected] }, () => {
+        selected = new Set();
+        effects.play('sale');
+      });
+    },
+    'decline-order': (id) => dispatch({ type: 'declineOrder', id }, () => { selected = new Set(); }),
+    pin: (goal) => dispatch({ type: 'pin', goal }),
+    repeat(id) {
+      route = id;
+      lastLoadout = store.state.receipts.at(-1).packing;
+      packed = packDefault(lastLoadout);
+      navigate('solo');
+    },
+    'repeat-shift': (id) => {
+      params.set('contract', id);
+      navigate('contracts');
+    },
+    'inspect-pearl': (id) => navigate('pearl', id),
+    find: (id) => navigate('journal', id),
+    'practice-find': (id) => goToBench('practice', id),
+  };
+
+  function changePacking(value, amount) {
+    const [chemical, grade] = value.split('/');
+    const limit = grade === 'basic' ? FREE_ISSUE : store.state.locker[chemical][grade];
+    const next = packed[chemical][grade] + amount;
+    if (next >= 0 && next <= limit && Object.values(packed[chemical]).reduce((sum, n) => sum + n, amount) <= PACK_LIMIT) {
+      packed[chemical][grade] = next;
+      render();
+    }
+  }
+
+  root.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-act]');
+    const action = button?.dataset.act;
+    if (!Object.hasOwn(handle, action)) return;
+    effects.activate();
+    handle[action](button.dataset.value);
+  });
+  root.addEventListener('change', (event) => {
+    const item = event.target.dataset.orderItem;
+    const order = ORDERS[store.state.order?.template];
+    if (!item || !order) return;
+    if (event.target.checked && selected.size < order.count) selected.add(item);
+    else selected.delete(item);
+    render();
+    [...root.querySelectorAll('[data-order-item]')].find((element) => element.dataset.orderItem === item)?.focus();
+  });
+  store.subscribe(() => {
+    const active = store.state.activity?.id;
+    const settled = previousActivity && !active;
+    previousActivity = active;
+    if (settled) navigate('receipt');
+    else render();
+  });
+  loadPearlIllustration(drawPearls);
+  setInterval(tick, 250);
+  document.addEventListener('visibilitychange', tick);
+  tick();
+  if (!store.state.activity && view === 'dealer' && !store.state.order && !store.problem && !store.state.legacy) {
+    dispatch({ type: 'openOrder' });
+  } else render();
+}

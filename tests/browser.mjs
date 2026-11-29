@@ -117,7 +117,7 @@ async function screenshot(page, name) {
 async function originalAnatomy(page) {
   // These scripted regressions replay gestures on saves from the original bench.
   await page.evaluate((specimen) => {
-    const key = 'aurelac.workbench.v1';
+    const key = 'practice/aurelac.workbench.v1';
     const saved = JSON.parse(localStorage.getItem(key));
     saved.specimen = specimen;
     localStorage.setItem(key, JSON.stringify(saved));
@@ -128,7 +128,9 @@ async function originalAnatomy(page) {
 async function setUp(page, route = '/', generated = false) {
   const problems = [];
   page.on('pageerror', (error) => problems.push(error.message));
-  assert.equal((await page.goto(new URL(route, baseUrl).href)).status(), 200);
+  const practice = new URL(route, baseUrl);
+  practice.searchParams.set('bench', 'practice');
+  assert.equal((await page.goto(practice.href)).status(), 200);
   await page.getByRole('heading', { name: 'Harvest bench' }).waitFor();
   if (!generated) await originalAnatomy(page);
   return problems;
@@ -179,20 +181,6 @@ async function expectCollection(page, count) {
   await page.getByRole('button', { name: 'Collection', exact: true }).click();
   assert.equal(await page.locator('#collection-list li').count(), count);
   assert.equal(await page.locator('#collection-list li canvas').count(), count);
-  const cards = page.locator('#collection-list button');
-  const newest = cards.first();
-  await newest.click();
-  const record = page.locator('#collection-record');
-  assert.equal(await record.locator('[data-appraisal="size"]').textContent(), 'Large · 25 mm');
-  assert.equal(await record.locator('[data-appraisal="outcome"]').textContent(), count === 1 ? 'Pristine' : 'Flawed');
-  if (count > 1) {
-    assert.match(await record.locator('[data-appraisal="observation"]').textContent(), /Acid clouding/);
-    await screenshot(page, 'collection-flawed-record');
-  }
-  await record.getByRole('button', { name: 'Back to tray' }).click();
-  assert.ok(await newest.evaluate((button) => document.activeElement === button));
-  assert.ok(await record.isHidden());
-  if (count > 1) await screenshot(page, 'collection-tray');
   await page.locator('#collection').getByRole('button', { name: 'Close' }).click();
 }
 
@@ -246,7 +234,7 @@ async function holdSpray(page, location, duration = 580) {
 }
 
 function savedCoating(page) {
-  return page.evaluate(() => JSON.parse(localStorage.getItem('aurelac.workbench.v1')).harvest.pearl.coating);
+  return page.evaluate(() => JSON.parse(localStorage.getItem('practice/aurelac.workbench.v1')).harvest.pearl.coating);
 }
 
 async function harvestPearl(page, strokes, opened, outcome) {
@@ -296,7 +284,7 @@ async function harvestPearl(page, strokes, opened, outcome) {
 
   const layeredIndex = outcome === 'Flawed' ? 9 : -1;
   await page.evaluate((layeredIndex) => {
-    const key = 'aurelac.workbench.v1';
+    const key = 'practice/aurelac.workbench.v1';
     const saved = JSON.parse(localStorage.getItem(key));
     saved.harvest.pearl.coating.forEach((patch, index) => { patch.undercoat = index === layeredIndex ? 0.38 : 0; });
     localStorage.setItem(key, JSON.stringify(saved));
@@ -412,10 +400,10 @@ try {
   await screenshot(page, 'desktop-pristine');
   await page.reload();
   assert.equal(await page.locator('#appraisal [data-appraisal="outcome"]').textContent(), 'Pristine');
-  await expectCollection(page, 1);
+  await expectCollection(page, 0);
 
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.getByRole('button', { name: 'New harvest' }).click();
+  await page.getByRole('button', { name: 'New practice harvest' }).click();
   await originalAnatomy(page);
   await checkFit(page);
   await expectIntact(page);
@@ -456,7 +444,7 @@ try {
   await harvestPearl(page, [[0.2, 0.84]], narrowOpening, 'Flawed');
   await screenshot(page, 'narrow-flawed');
   await page.reload();
-  await expectCollection(page, 2);
+  await expectCollection(page, 0);
   assert.deepEqual(desktopErrors, []);
 
   const touch = await browser.newPage({
@@ -580,7 +568,7 @@ try {
   const saveErrors = await setUp(savedBench);
   await trace(savedBench, 0.31, 0.69);
   await trace(savedBench, 0.43, 0.54, (t) => offset(SEAM[Math.round(t * TUNING.seamSegments)], 17));
-  const key = 'aurelac.workbench.v1';
+  const key = 'practice/aurelac.workbench.v1';
   const before = await savedBench.evaluate((key) => {
     const saved = JSON.parse(localStorage.getItem(key));
     saved.blade.wear = 0.96;
@@ -643,7 +631,7 @@ try {
 
   const replay = await browser.newPage({ viewport: { width: 375, height: 800 }, isMobile: true, hasTouch: true });
   const replayErrors = await setUp(replay, '/', true);
-  const savedSpecimen = () => replay.evaluate(() => JSON.parse(localStorage.getItem('aurelac.workbench.v1')).specimen);
+  const savedSpecimen = () => replay.evaluate(() => JSON.parse(localStorage.getItem('practice/aurelac.workbench.v1')).specimen);
   const session = await replay.context().newCDPSession(replay);
   const touchReplay = (positions, result) => touchPath(replay,
     (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints }), positions, result);
@@ -696,7 +684,7 @@ try {
   await startPeel(catchBench, 54);
   await expectStatus(catchBench, 'One section came free');
   await catchBench.mouse.up();
-  assert.equal(await catchBench.evaluate(() => localStorage.getItem('aurelac.workbench.v1')), null);
+  assert.equal(await catchBench.evaluate(() => localStorage.getItem('practice/aurelac.workbench.v1')), null);
   assert.deepEqual(catchErrors, []);
   console.log(`Passed generated touch anatomy, original harvest regressions, reload, collection, sharpening and feedback in Chromium ${browser.version()}.`);
 } finally {

@@ -14,6 +14,10 @@
       <div class="masthead-inner">
         <div class="wordmark"><img src="/mark.svg" alt="" width="30" height="30" /> Aurelac</div>
         <nav class="masthead-actions" aria-label="Workbench reference">
+          <button class="guide-button" id="open-port" type="button" hidden>
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 12H4m0 0 6-6m-6 6 6 6" /></svg>
+            Port
+          </button>
           <button class="guide-button" id="open-guide" type="button">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5C9 3 5 3 2.5 4v14C6 17 9 17 12 19c3-2 6-2 9.5-1V4C19 3 15 3 12 5Zm0 0v14" /></svg>
             Field guide
@@ -26,7 +30,11 @@
       </div>
     </header>
 
-    <main class="workbench">
+    <aside id="career-save-status" class="career-save-status" hidden>
+      <p role="status"></p><button type="button" class="reset-button">Retry save</button>
+    </aside>
+    <main id="career-screen" class="career-screen" hidden></main>
+    <main class="workbench" hidden>
       <div class="bench-view">
         <div class="bench-heading rule-heading">
           <div>
@@ -40,10 +48,12 @@
         </div>
         <section class="instrument" aria-label="Aurelac workbench">
           <div class="specimen-tag">
+            <div id="career-bench-margin" class="career-bench-margin" hidden></div>
             <label class="visually-hidden" for="node-select">Start a specimen</label>
             <select id="node-select">
               <option value="107">Broad common node</option>
               <option value="154">Small common node</option>
+              <option value="263">Unusual node</option>
               <option value="391">Rare node</option>
             </select>
             <span class="node-id" id="node-id">BG–107</span>
@@ -54,6 +64,7 @@
             </div>
           </div>
           <div class="tool-dock">
+            <div id="bench-supplies" class="bench-supplies" hidden></div>
             <div class="tool-tray" role="group" aria-label="Harvest tools">
               <button type="button" class="tool" data-tool="blade" aria-pressed="true">
                 <span class="tool-glyph">
@@ -112,6 +123,16 @@
                 </span>
                 <span data-wipe-label>Wipe</span>
               </button>
+              <button type="button" class="tool" data-tool="roll" aria-pressed="false" hidden>
+                <span class="tool-glyph">
+                  <svg viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                    <path d="m13 12 6-3 6 4 2 8-6 6-8-2-4-6Z" fill="currentColor" stroke="none" />
+                    <path d="m13 12 6 6 6-5m-6 5 2 8" class="glyph-cutout" />
+                    <path d="M7 11a13 13 0 0 1 22 1l1 3m-4-1 4 1 2-4M29 25a13 13 0 0 1-22-1l-1-3m4 1-4-1-2 4" stroke-width="2" />
+                  </svg>
+                </span>
+                Roll
+              </button>
               <button type="button" class="tool" data-tool="case" aria-pressed="false" hidden>
                 <span class="tool-glyph">
                   <svg viewBox="0 0 36 36" fill="none" aria-hidden="true">
@@ -153,6 +174,15 @@
       </section>
       <p class="visually-hidden" role="status" id="feedback"></p>
     </main>
+
+    <dialog id="career-confirm" class="sheet" aria-labelledby="career-confirm-title">
+      <div class="sheet-heading rule-heading"><h2 id="career-confirm-title">Leave specimen</h2></div>
+      <p></p>
+      <form method="dialog" class="career-actions">
+        <button value="cancel" type="submit" class="reset-button" autofocus>Keep working</button>
+        <button value="confirm" type="submit" class="reset-button action-button"></button>
+      </form>
+    </dialog>
 
     <dialog id="collection" class="sheet" aria-labelledby="collection-title">
       <div class="sheet-heading rule-heading">
@@ -207,7 +237,7 @@
           <dt>Diffuser</dt><dd>Wet the exposed fold. The glaze fades as it dries, so refresh it if the tissue looks matte.</dd>
           <dt>Grip</dt><dd>Follow the raised curl and ease off if it bunches. Wet the next fold before you grip it. Extend the slit if the husk holds.</dd>
           <dt>Carrom blisters</dt><dd>Wait for each blister to settle and expose its pale fold. Follow the angle of that fold with the blade. Grip the loosened blister and drag it clear of the opening.</dd>
-          <dt>Fazer and work light</dt><dd>Hold or sweep the spray slowly until the goop turns green, then rub it off with Wipe. Treat any amber patches that show through and wipe again. Roll the clean pearl under the light to see any acid clouding.</dd>
+          <dt>Fazer and work light</dt><dd>Hold or sweep the spray slowly until the goop turns green, then rub it off with Wipe. Roll the pearl to move spare Fazer across the surface. Treat any amber patches that show through and wipe again. Roll the clean pearl under the light to see any acid clouding.</dd>
           <dt>Case</dt><dd>Lift the pearl into the padded recess. Seat it flat before closing the case.</dd>
           <dt>Stone</dt><dd>Draw the blade along the sharpening stone if it starts bunching the husk.</dd>
         </dl>
@@ -232,6 +262,6 @@
       </div>
     </template>
 
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" src="/src/bootstrap.js"></script>
   </body>
 </html>

@@ -4,10 +4,11 @@ import {
 } from './geometry.js';
 import { COMMON_NODE } from './nodes.js';
 import { bladeDrag, wearBlade } from './blade.js';
+import { CONDITIONS } from './career/content.js';
 
-export function createSpecimen({ seed = COMMON_NODE.seed, layoutSeed } = {}) {
+export function createSpecimen({ seed = COMMON_NODE.seed, layoutSeed, presentation, condition } = {}) {
   const specimen = {
-    seed, layoutSeed,
+    seed, layoutSeed, presentation, condition,
     cut: Array(TUNING.seamSegments).fill(false),
     attachments: [],
     wetnessTime: 0,
@@ -54,16 +55,24 @@ export function canGrip(specimen, location) {
 export function peelIsWet(specimen) {
   const front = peelFront(specimen);
   return front >= 0 && specimen.attachments.slice(front, layoutFor(specimen).anchors[front].end)
-    .every(({ wetness }) => wetness >= TUNING.minimumWetness);
+    .every(({ wetness }) => wetness >= wetThreshold(specimen));
 }
 
-export function beginGesture(specimen, tool, location, time = 0, blade) {
+function wetThreshold(specimen) {
+  return TUNING.minimumWetness * (CONDITIONS[specimen.condition]?.adhesion ?? 1);
+}
+
+export function beginGesture(specimen, tool, location, time = 0, blade, application) {
   if (exposed(specimen)) return null;
   dryMembrane(specimen, time);
   if (tool === 'grip' && !canGrip(specimen, location)) return null;
-  const diffusing = tool === 'diffuser' && diffuserContact(specimen, location, TUNING.diffuserFirstContact);
+  const diffusing = tool === 'diffuser' && diffuserContact(specimen, location, TUNING.diffuserFirstContact, application);
   const front = tool === 'grip' ? peelFront(specimen) : -1;
   const drag = tool === 'blade' ? bladeDrag(blade) : 0;
+  const { seam, anchors } = layoutFor(specimen);
+  const step = tool === 'blade' && specimen.presentation
+    ? Math.min(TUNING.contactStep, (seam.at(-1).x - seam[0].x) / TUNING.seamSegments * 0.92)
+    : TUNING.contactStep;
   return {
     tool,
     start: location,
@@ -71,9 +80,11 @@ export function beginGesture(specimen, tool, location, time = 0, blade) {
     contact: location,
     diffusing,
     wetContact: diffusing ? location : null,
+    application,
     handle: peelHandle(specimen, front),
-    direction: layoutFor(specimen).anchors[front]?.direction,
-    travelUntilContact: tool === 'blade' ? TUNING.bladeTravel + drag * 21 : TUNING.contactStep,
+    direction: anchors[front]?.direction,
+    step,
+    travelUntilContact: tool === 'blade' ? TUNING.bladeTravel + drag * 21 : step,
     blade, drag, bunch: 0,
     pinned: false,
     recovery: 0,
@@ -107,13 +118,18 @@ function bladeContact(specimen, location) {
   return null;
 }
 
-function diffuserContact(specimen, location, travel) {
+function diffuserContact(specimen, location, travel, application) {
+  travel = Math.min(travel, application?.remaining ?? Infinity);
+  if (travel <= 0 || application?.denied) return false;
   const { seam, anchors } = layoutFor(specimen);
   const { index: seamIndex, sample, gap } = closestSeam(seam, location);
   const range = openingAt(specimen.cut, sample.t);
   if (!range || gap > openingHalfWidth(range, seamIndex) + TUNING.diffuserEdgeTolerance) return false;
 
   let touched = false;
+  const radius = application
+    ? 30 * application.grade.spread * (CONDITIONS[specimen.condition]?.spread ?? 1)
+    : TUNING.diffuserRadius;
   // The next section's bonding surface stays under the overlapping membrane.
   const front = peelFront(specimen);
   for (let index = front; index < anchors[front].end; index++) {
@@ -123,10 +139,16 @@ function diffuserContact(specimen, location, travel) {
     if (attachment.state !== 'attached' || segment < range.start || segment > range.end) continue;
     // Measure along the exposed fold so sweeping through its wider pink area still wets the edge.
     const alongFold = distance(sample, base);
-    if (alongFold >= TUNING.diffuserRadius) continue;
-    attachment.wetness = clamp(attachment.wetness + travel * (1 - alongFold / TUNING.diffuserRadius) / 12);
+    if (alongFold >= radius) continue;
+    if (application && !application.used) {
+      application.used = application.take();
+      application.denied = !application.used;
+      if (application.denied) return false;
+    }
+    attachment.wetness = clamp(attachment.wetness + travel * (1 - alongFold / radius) / 12);
     touched = true;
   }
+  if (application && touched) application.remaining -= travel;
   return touched;
 }
 
@@ -144,7 +166,7 @@ function catchAt(specimen, index, aligned) {
     const side = Math.sign(normal.x * base.direction.x + normal.y * base.direction.y) || 1;
     return { cause: 'husk', point: range ? openingLip(seam, range, lip, side) : offset(seam[lip], side * 3) };
   }
-  if (specimen.attachments[index].wetness < TUNING.minimumWetness) {
+  if (specimen.attachments[index].wetness < wetThreshold(specimen)) {
     return { cause: 'dry', point: base };
   }
   return null;
@@ -238,20 +260,21 @@ export function moveGesture(specimen, gesture, location, time = 0) {
     gesture.bunchDirection = leading || 1;
   }
   let event = null;
+  const step = gesture.step;
   while (nextContact <= travel) {
     const sample = between(start, location, nextContact / travel);
     if (gesture.tool === 'blade') {
       const feedback = bladeContact(specimen, sample);
-      if (feedback) wearBlade(gesture.blade, TUNING.contactStep);
+      if (feedback) wearBlade(gesture.blade, step);
       if (feedback === 'nick' || !event) event = feedback;
     } else {
-      gesture.diffusing = diffuserContact(specimen, sample, TUNING.contactStep);
+      gesture.diffusing = diffuserContact(specimen, sample, step, gesture.application);
       if (gesture.diffusing) {
         gesture.wetContact = sample;
         event = 'wet';
       }
     }
-    nextContact += TUNING.contactStep;
+    nextContact += step;
   }
   gesture.travelUntilContact = nextContact - travel;
   gesture.last = location;

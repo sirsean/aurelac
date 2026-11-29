@@ -1,3 +1,5 @@
+import { NESTS } from './career/content.js';
+
 // The tray uses a fixed local coordinate system, independent of screen size and DPR.
 export const BOARD = { width: 400, height: 374 };
 
@@ -96,19 +98,21 @@ export const ATTACHMENTS = makeAttachments(seamPoint,
 const layouts = new WeakMap();
 const originalLayout = { seam: SEAM, anchors: ATTACHMENTS };
 
-function generateLayout(seed) {
+function generateLayout(seed, presentation) {
   const random = randomFrom(seed);
-  const startX = mix(96, 102, random());
-  const endX = mix(299, 304, random());
-  const startY = mix(146, 214, random());
-  const endY = mix(158, 228, random());
-  const bow = (random() < 0.5 ? -1 : 1) * mix(17, 40, random());
+  const startX = mix(96, 102, random()) + (presentation === 'tight' ? 12 : presentation === 'broad' ? -4 : 0);
+  const endX = mix(299, 304, random()) + (presentation === 'tight' ? -13 : presentation === 'broad' ? 4 : 0);
+  const depth = presentation === 'buried' ? 9 : 0;
+  const startY = mix(146, 214, random()) + depth;
+  const endY = mix(158, 228, random()) + depth;
+  const bow = (random() < 0.5 ? -1 : 1) * mix(17, 40, random()) * (presentation === 'tight' ? 1.25 : 1);
   const skew = mix(-12, 12, random());
   // Sweep smoothly from left to right so the lips stay traceable even when the curve reverses.
   const pointAt = (t) => point(mix(startX, endX, t),
     mix(startY, endY, t) + 4 * t * (1 - t) * (bow + skew * (2 * t - 1)));
 
-  const count = 2 + Math.floor(random() * 3);
+  const rolledCount = 2 + Math.floor(random() * 3);
+  const count = NESTS[presentation]?.sections ?? rolledCount;
   const firstFacing = random() < 0.5 ? -1 : 1;
   const reverse = 1 + Math.floor(random() * (count - 1));
   const pieces = Array.from({ length: count }, (_, index) => {
@@ -125,7 +129,7 @@ function generateLayout(seed) {
 // Saved runs carry just the seed. Runs made before generated layouts keep the original geometry.
 export function layoutFor(state) {
   if (state.layoutSeed === undefined) return originalLayout;
-  if (!layouts.has(state)) layouts.set(state, generateLayout(state.layoutSeed));
+  if (!layouts.has(state)) layouts.set(state, generateLayout(state.layoutSeed, state.presentation));
   return layouts.get(state);
 }
 
