@@ -1,5 +1,6 @@
 import './style.css';
 import './career/career.css';
+import './career/contracts.css';
 import { openCareerStore } from './career/store.js';
 
 const params = new URLSearchParams(location.search);

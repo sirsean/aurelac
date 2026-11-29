@@ -310,6 +310,8 @@ test('reputation loss clamps at zero and locked crews recheck eligibility after 
     state = at(state, 'leave');
   }
   assert.equal(state.reputation, 27);
+  // Exercise each standing rule with that fixer present on the board.
+  state.crewBoard.posted = ['survey', 'freight', 'jeweler'];
   let freight = at(state, 'hire', { contract: 'freight' });
   assert.equal(freight.activity.endAt, 180000);
   freight = at(take(freight), 'leave', { confirmed: true });
@@ -321,6 +323,7 @@ test('reputation loss clamps at zero and locked crews recheck eligibility after 
   assert.throws(() => at(state, 'hire', { contract: 'jeweler' }), CareerRuleError);
   state = at(terminal(take(at(state, 'hire', { contract: 'survey' })), appraisal()), 'leave');
   assert.equal(state.reputation, 25);
+  state.crewBoard.posted = ['survey', 'jeweler'];
   assert.equal(at(state, 'hire', { contract: 'jeweler' }).activity.contract, 'jeweler');
 });
 
@@ -404,10 +407,12 @@ test('fixed account seeds reproduce the route and crew families within sampling 
     }
   }
   for (const [id, terms] of Object.entries(CONTRACTS)) {
+    if (terms.role === 'scout') continue;
     const counts = [0, 0, 0];
     for (const seed of seeds) {
       const state = createCareer(seed);
       state.reputation = terms.required;
+      state.crewBoard.posted = [id];
       counts[at(state, 'hire', { contract: id }).activity.candidate.family]++;
     }
     for (let family = 0; family < counts.length; family++) {

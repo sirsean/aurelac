@@ -71,3 +71,11 @@ Use a physical phone with the tool captions available for the first trip and hid
 The new hunt fixtures use Root Flats seed 36 for a Channel opal and its Twin-coil reward, Local Ground seed 2 for the Rustseed standing reward, and Blackridge seed 11 for the Eclipse heart bounty. Reopening a three-echo scan produces the same choices. Only the claimed nest reaches the workbench.
 
 In 1,600 matched fresh-cell Blackridge scans per tool, the Hand resonator revealed an Aurora crown five times. The Twin-coil revealed 17 and the Spectral array 45. On a separate Twin-coil run across 48 seeds, revisiting the same four cells on five successive outings dropped detection from 79% on the first outing to 23% on the fifth. Three outings on other grounds restored the cells and returned detection to 73% across that sample.
+
+## Crew board and tally room
+
+`node scripts/playtest-career.mjs --contracts` runs each fixer across 36 seeds and follows 12 fresh careers for each advancement path. All three paths reached the Archive Charter’s 75-standing threshold in all 12 runs. Harvest averaged 7 shifts and 255 coins. Survey averaged 18.8 shifts and 160 coins, reaching the threshold sooner in active time. A mixed path earned 223 coins across 8.6 shifts. These are scripted session results using the game’s harvest gestures and selected survey cells.
+
+Meret Vale offered a share on 25 of 36 shifts. On nine of those shifts a qualifying pearl beat the 64-coin share at ordinary appraisal. Commodore Kest offered a share on 26 of 36 shifts. On three, a pearl beat the 85-coin alternative at appraisal. Dealer orders and collection goals can change the choice.
+
+The first tally tuning often caught a careful touch drag when the second lamp moved faster than the pearl could follow diagonally. Slowing the sweep gave players time to read both gaps. The regression suite compares careful and rushed movement over fixed seeds at security 1, 3, and 5. The Chromium touch run checks rehearsal, a clean lift at security 5, a caught lift, a reload during an attempt, and both patron rewards. The tested caught attempt cost 29 standing on a shift that earned 15. An early-career test verifies that standing earned later repays any shortfall.

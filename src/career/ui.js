@@ -4,6 +4,9 @@ import { drawRecordedPearl, loadPearlIllustration } from '../pearl-render.js';
 import { CHEMICALS, ORDERS, ROUTES, supplyKit } from './content.js';
 import { vacantOrderSlots } from './economy.js';
 import { emptyStock } from './model.js';
+import { liftPenalty } from './contracts.js';
+import { liftRadius } from './lift.js';
+import { liftView, mountLift } from './lift-view.js';
 import {
   activityView, collectionView, contractsView, dealerView, keptView, outfitterView, portView, receiptView, soloView,
 } from './views.js';
@@ -23,6 +26,8 @@ export function startCareerUI(store, params) {
   let warning = '';
   let turn = new Map();
   let horn = null;
+  let liftRun = null;
+  let detachLift = null;
   let previousActivity = store.state.activity?.id;
   const settings = { ...store.state.settings };
   const effects = createFeedback(settings);
@@ -64,6 +69,9 @@ export function startCareerUI(store, params) {
   }
 
   function navigate(to, id = null, receiptId = null) {
+    if (to !== 'lift' && view === 'lift' && liftRun && !liftRun.practice
+      && receiptById(liftRun.id)?.lift?.outcome === 'attempting') return;
+    if (to !== 'lift') liftRun = null;
     if (view === 'contracts' && to === 'port') recordDev('left-crew-board');
     view = to;
     inspected = id;
@@ -104,6 +112,10 @@ export function startCareerUI(store, params) {
     const receipt = receiptById(params.get('receipt'));
     const repeatTrip = receipt?.kind === 'solo' && receipt.route === route ? receipt : null;
     Object.assign(settings, state.settings);
+    if (view === 'lift' && liftRun && detachLift && !liftRun.verdict
+      && (liftRun.practice || receiptById(liftRun.id)?.lift?.outcome === 'attempting')) return;
+    detachLift?.();
+    detachLift = null;
     const routeView = state.activity ? activityView(state) :
       ({
         solo: () => soloView(state, route, packed, repeatTrip),
@@ -111,6 +123,8 @@ export function startCareerUI(store, params) {
         contracts: () => contractsView(state, params.get('contract')),
         outfitter: () => outfitterView(state, repeatTrip),
         receipt: () => receiptView(state, receipt),
+        lift: () => liftRun?.finished ? '<p class="career-card" role="status">Filing the tally…</p>'
+          : liftRun ? liftView(liftRun.attempt, liftRun.practice, liftRun.verdict) : receiptView(state, receipt),
         collection: () => collectionView(state),
         journal: () => collectionView(state, 'all', inspected, receipt),
         pearl: () => state.pearls[inspected]?.status === 'kept' ? keptView(state.pearls[inspected]) : collectionView(state),
@@ -119,6 +133,7 @@ export function startCareerUI(store, params) {
     root.innerHTML = `<div class="career-ledger">
       <span><strong>${state.wallet}</strong> ${state.wallet === 1 ? 'coin' : 'coins'}</span>
       <span><strong>${state.reputation}</strong> standing</span><span><strong>${state.capacity}</strong> case ${state.capacity === 1 ? 'slot' : 'slots'}</span>
+      ${state.standingDebt ? `<span class="standing-debt"><strong>${state.standingDebt}</strong> standing to repay</span>` : ''}
     </div>${warning ? `<p class="career-warning" role="status">${escape(warning)}</p>` : ''}${routeView}`;
     if (store.problem) {
       const available = ['view', 'route', 'route-link', 'repeat', 'repeat-shift', 'review-offers', 'receipt-find',
@@ -133,6 +148,20 @@ export function startCareerUI(store, params) {
     }
     drawPearls();
     showClock();
+    if (view === 'lift' && liftRun && !liftRun.verdict && !liftRun.finished) {
+      detachLift = mountLift(root, liftRun.attempt, effects, (outcome, trace, ticks) => {
+        const { id, practice } = liftRun;
+        detachLift = null;
+        if (practice) {
+          liftRun.verdict = outcome;
+          render();
+        } else {
+          liftRun.finished = true;
+          dispatch({ type: 'endLift', id, trace, ticks }, () => navigate('receipt', null, id));
+        }
+      });
+      root.querySelector('[data-lift-table]').focus({ preventScroll: true });
+    }
   }
 
   function showClock() {
@@ -142,8 +171,9 @@ export function startCareerUI(store, params) {
     const clock = root.querySelector('[data-shift-clock]');
     if (clock) clock.textContent = seconds
       ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : run.working ? 'Last specimen' : 'Shift over';
-    const take = root.querySelector('[data-act="take"]');
-    if (take) take.disabled = !seconds || Boolean(store.problem);
+    for (const control of root.querySelectorAll('[data-act="take"], [data-act="report-nest"], [data-act="search"]:not(:disabled)')) {
+      if (!seconds || store.problem) control.disabled = true;
+    }
   }
 
   function tick() {
@@ -161,8 +191,48 @@ export function startCareerUI(store, params) {
     for (const choices of selected.values()) choices.delete(id);
   }
 
+  function rehearse(id, pearl) {
+    const find = store.state.journal[pearl];
+    const receipt = receiptById(id);
+    if (!find?.appraisal || !receipt?.terms.security) return;
+    liftRun = {
+      id, practice: true,
+      attempt: { pearl, seed: Date.now() >>> 0, security: receipt.terms.security, radius: liftRadius(find.appraisal.diameter) },
+    };
+    navigate('lift', null, id);
+  }
+
   const handle = {
     view: (id) => navigate(id),
+    'report-nest': (id) => dispatch({ type: 'reportNest', id }, () => effects.play('scan')),
+    'crew-coins': (id) => dispatch({ type: 'claimCrewAward', id }, () => effects.play('sale')),
+    'crew-pearl'(value) {
+      const [id, pearl] = value.split('|');
+      dispatch({ type: 'claimCrewAward', id, pearl }, () => effects.play('case'));
+    },
+    'rehearse-lift'(value) {
+      const [id, pearl] = value.split('|');
+      rehearse(id, pearl);
+    },
+    'begin-lift'(value) {
+      const [id, pearl] = value.split('|');
+      const receipt = receiptById(id);
+      const share = receipt.award?.status === 'offered' ? ' The patron’s share goes back when you make the attempt.' : '';
+      confirmLeave('Lift this pearl?', `One try. If you’re seen or leave mid-attempt, the port charges ${liftPenalty(receipt)} standing. Shortfalls are paid back from future work.${share}`,
+        'Start the lift', () => dispatch({ type: 'beginLift', id, pearl }, () => {
+          liftRun = { id, attempt: receiptById(id).lift };
+          navigate('lift', null, id);
+        }));
+    },
+    'lift-again'() {
+      rehearse(liftRun.id, liftRun.attempt.pearl);
+    },
+    'exit-lift'() {
+      const { id, practice } = liftRun;
+      if (practice) navigate('receipt', null, id);
+      else confirmLeave('Drop the attempt?', 'The tally keeper recovers the pearl and reports you to the port.',
+        'Drop it', () => dispatch({ type: 'endLift', id, abandoned: true }, () => navigate('receipt', null, id)));
+    },
     practice: () => goToBench('practice'),
     'practice-grade': (grade) => location.assign(`?bench=practice&grade=${grade}`),
     legacy: () => goToBench('legacy'),
@@ -313,13 +383,19 @@ export function startCareerUI(store, params) {
     const settled = previousActivity && !active;
     previousActivity = active;
     if (settled) navigate('receipt');
+    else if (liftRun && !liftRun.practice && receiptById(liftRun.id)?.lift?.outcome !== 'attempting') {
+      navigate('receipt', null, liftRun.id);
+    }
     else render();
   });
   loadPearlIllustration(drawPearls);
   setInterval(tick, 250);
   document.addEventListener('visibilitychange', tick);
   tick();
-  if (!store.state.activity && view === 'dealer' && !store.problem && !store.state.legacy && vacantOrderSlots(store.state).length) {
+  const interrupted = store.state.receipts.at(-1);
+  if (interrupted?.lift?.outcome === 'attempting' && !store.problem) {
+    dispatch({ type: 'endLift', id: interrupted.id, abandoned: true }, () => navigate('receipt', null, interrupted.id));
+  } else if (!store.state.activity && view === 'dealer' && !store.problem && !store.state.legacy && vacantOrderSlots(store.state).length) {
     dispatch({ type: 'openOrder' });
   } else render();
 }

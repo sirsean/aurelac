@@ -13,7 +13,8 @@
     "test": "node --test",
     "deploy": "node scripts/deploy.mjs",
     "test:browser": "node tests/browser.mjs",
-    "test:career-browser": "node tests/career-browser.mjs"
+    "test:career-browser": "node tests/career-browser.mjs",
+    "test:crew-browser": "node tests/crew-browser.mjs"
   },
   "devDependencies": {
     "playwright": "^1.65.1",
