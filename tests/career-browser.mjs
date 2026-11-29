@@ -324,8 +324,35 @@ async function checkTripReview() {
   }
 }
 
+async function checkShortTetherArt() {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    let state = createCareer(0);
+    state.wallet = 12;
+    state = applyCareer(state, { type: 'depart', route: 'flats' }, 0);
+    state = applyCareer(state, { type: 'search', cell: 1 }, 0);
+    assert.equal(state.activity.candidate.presentation, 'buried');
+    await context.addInitScript(({ key, state }) => localStorage.setItem(key, JSON.stringify(state)), { key: CAREER_KEY, state });
+    const field = await context.newPage();
+    await field.goto(`${url}/?view=field`);
+    await field.getByRole('heading', { name: 'Short tether', exact: true }).waitFor();
+    const plate = field.locator('.encounter-plate');
+    await plate.locator('.encounter-ground').evaluate((image) => image.decode());
+    const edge = await plate.getByAltText('Short tether').evaluate(async (image) => {
+      await image.decode();
+      return getComputedStyle(image).clipPath;
+    });
+    assert.match(edge, /^polygon\(/, 'The husk should end at the ground line');
+    assert.equal(await plate.locator('.buried-bank').count(), 0);
+    await plate.screenshot({ path: 'playtest-results/career-short-tether.png' });
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   await mkdir('playtest-results', { recursive: true });
+  await checkShortTetherArt();
   await page.addInitScript(({ key, snapshot }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(snapshot));
   }, { key: CAREER_KEY, snapshot: createCareer(11805) });
