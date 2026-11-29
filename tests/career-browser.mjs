@@ -227,6 +227,10 @@ try {
   }, { key: CAREER_KEY, snapshot: createCareer(11805) });
   await page.goto(url);
   await page.getByRole('heading', { name: 'Prospecting port' }).waitFor();
+  const selectableButtons = await page.locator('button').evaluateAll((buttons) => buttons
+    .filter((button) => getComputedStyle(button).userSelect !== 'none')
+    .map((button) => button.id || button.textContent.trim()));
+  assert.deepEqual(selectableButtons, [], 'Button labels must not trigger native text selection');
   await screenshot('port');
   await tap(/^Solo /);
   assert.equal((await saved()).wallet, 0);

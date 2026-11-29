@@ -54,7 +54,12 @@ body, .sheet, .tool-tray {
   background-image: url('/art/paper-grain.png');
 }
 button, select { color: inherit; font: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-button { cursor: pointer; }
+button {
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 button:focus-visible, select:focus-visible { outline: 2px solid var(--red-dark); outline-offset: 3px; }
 button svg { stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 button:disabled { opacity: .52; cursor: default; }
