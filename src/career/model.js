@@ -131,11 +131,19 @@ function transferKit(state, requested = {}) {
 
 function newActivity(state, kind) {
   random(state);
+  const progress = goalProgress(state);
   return {
     id: `${kind}-${++state.serial}`, kind, rng: state.rng, sequence: 0, candidate: null,
     working: null, selected: { diffuser: 'basic', fazer: 'basic' }, used: emptyStock(),
-    decisions: [], goalBefore: goalProgress(state)?.current ?? null,
+    decisions: [], trackedGoal: progress && {
+      rule: structuredClone(state.goal), before: progress.current, target: progress.target, caption: progress.caption,
+    },
   };
+}
+
+function settledGoal(state, activity) {
+  const goal = activity.trackedGoal;
+  return goal ? { ...goal, after: goalProgress(state, goal.rule).current } : null;
 }
 
 function finishSolo(state) {
@@ -149,7 +157,7 @@ function finishSolo(state) {
     id: trip.id, kind: 'solo', route: trip.route, terms: trip.terms, condition: trip.condition, seed: trip.seed,
     packing: trip.outbound, used, finds: trip.cargo, searches: trip.terms.searches - trip.remaining,
     decisions: trip.decisions, gross: trip.cargo.reduce((sum, id) => sum + state.pearls[id].offer, 0),
-    realized: 0, goalBefore: trip.goalBefore, goalAfter: goalProgress(state)?.current ?? null,
+    realized: 0, trackedGoal: settledGoal(state, trip),
   });
   state.activity = null;
   state.offers[trip.route] = forecast(state, trip.route);
@@ -171,11 +179,13 @@ function finishShift(state) {
   const oldRep = state.reputation;
   state.wallet += totals.pay;
   state.reputation = clamp(oldRep + totals.rep, 0, 100);
-  const notable = [...results].sort((a, b) => Math.abs(shift.terms.rep[b.grade]) - Math.abs(shift.terms.rep[a.grade]))[0];
+  const standing = shift.terms.rep;
+  const notable = [...results].sort((a, b) => Math.abs(standing[b.grade]) - Math.abs(standing[a.grade])
+    || standing[a.grade] - standing[b.grade])[0];
   state.receipts.push({
     id: shift.id, kind: 'crew', contract: shift.contract, terms: shift.terms, seed: shift.seed,
     totals, reputationChange: state.reputation - oldRep, results, notable: notable?.id ?? null,
-    decisions: shift.decisions, goalBefore: shift.goalBefore, goalAfter: goalProgress(state)?.current ?? null,
+    decisions: shift.decisions, trackedGoal: settledGoal(state, shift),
   });
   state.activity = null;
 }
@@ -186,15 +196,32 @@ function updateQueue(state, now) {
   else shift.candidate = drawNode(state, shift.terms.weights);
 }
 
-function finishNode(state, appraisal, now, injury = null) {
+function recordSupplyNotes(discovery, activity, bench) {
+  if (activity.kind !== 'solo') return;
+  const dryTear = bench.specimen.attachments.some(({ tear }) => tear === 'dry');
+  const { harvest } = bench;
+  const untreated = (harvest.stage === 'pearl' || harvest.stage === 'stored' && !harvest.rupture)
+    && harvest.pearl.coating.some(({ amount, treatment }) => amount > 0 && treatment < 1);
+  const needsSupply = { diffuser: dryTear, fazer: untreated };
+  const shortages = Object.keys(CHEMICALS).filter((chemical) =>
+    !Object.values(activity.packed[chemical]).some(Boolean)
+    && (bench.supplyShortages?.includes(chemical) || needsSupply[chemical]));
+  if (dryTear) discovery.dryTear = true;
+  if (untreated) discovery.untreatedCoating = true;
+  if (shortages.length) discovery.supplyShortages = shortages;
+}
+
+function finishNode(state, bench, now) {
   const activity = state.activity;
   const { encounter } = activity.working;
   const id = encounter.id;
+  const { appraisal, rupture } = bench.harvest;
   const grade = gradeOf(appraisal);
   const discovery = state.journal[id];
   discovery.outcome = grade;
   discovery.appraisal = appraisal;
-  discovery.injury = injury;
+  discovery.injury = rupture?.wound ?? null;
+  recordSupplyNotes(discovery, activity, bench);
   if (activity.kind === 'solo' && grade !== 'ruined') {
     state.pearls[id] = {
       id, seed: encounter.seed, origin: 'solo', route: activity.route, trip: activity.id, discovery: id,
@@ -213,9 +240,12 @@ function abandon(state) {
   if (!activity.working) return;
   const id = activity.working.encounter.id;
   activity.decisions.push('Abandoned a working specimen');
-  const rupture = activity.working.bench.harvest.rupture;
-  state.journal[id].outcome = activity.kind === 'crew' || rupture ? 'ruined' : 'Abandoned';
-  state.journal[id].injury = rupture?.wound ?? 'Work stopped before the specimen was packed.';
+  const { bench } = activity.working;
+  const { rupture } = bench.harvest;
+  const discovery = state.journal[id];
+  discovery.outcome = activity.kind === 'crew' || rupture ? 'ruined' : 'Abandoned';
+  discovery.injury = rupture?.wound ?? 'Work stopped before the specimen was packed.';
+  recordSupplyNotes(discovery, activity, bench);
   if (activity.kind === 'crew') activity.results.push({ id, grade: 'ruined' });
   activity.working = null;
 }
@@ -232,6 +262,9 @@ function ownsPearl(state, id) {
 }
 
 function sell(state, pearl, proceeds, status = 'sold') {
+  const receipt = state.receipts.find(({ id }) => id === pearl.trip);
+  const goal = receipt?.trackedGoal;
+  const before = goal && goal.rule.type !== 'order' ? goalProgress(state, goal.rule).current : null;
   pearl.status = status;
   pearl.proceeds = proceeds;
   state.wallet += proceeds;
@@ -240,10 +273,12 @@ function sell(state, pearl, proceeds, status = 'sold') {
   }
   const discovery = state.journal[pearl.discovery];
   if (discovery) discovery.disposition = status;
-  const receipt = state.receipts.find(({ id }) => id === pearl.trip);
   if (receipt) {
     receipt.realized += proceeds;
-    receipt.goalAfter = goalProgress(state)?.current ?? null;
+    if (before !== null) {
+      const gained = goalProgress(state, goal.rule).current - before;
+      goal.after = Math.min(goal.target, goal.after + gained);
+    }
   }
 }
 
@@ -355,7 +390,7 @@ const actions = {
     requireRule(id && state.activity?.working?.encounter.id === id && bench?.id === id
       && bench.harvest?.stage === 'stored' && bench.harvest.appraisal, 'This result has already been filed.');
     updateWear(state, bench);
-    finishNode(state, bench.harvest.appraisal, now, bench.harvest.rupture?.wound ?? null);
+    finishNode(state, bench, now);
   },
 
   discard(state, { id, confirmed }, now) {

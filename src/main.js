@@ -27,6 +27,7 @@ export function startBench({ store, mode }) {
   const career = mode === 'career';
   const practice = mode === 'practice';
   const activity = career ? store.state.activity : null;
+  const supplyShortages = new Set(activity?.working?.bench.supplyShortages);
   const drill = Object.hasOwn(GRADES, params.get('grade')) ? params.get('grade') : null;
   const replay = practice ? store.state.journal[params.get('find')] : null;
   const benchMargin = document.querySelector('#career-bench-margin');
@@ -311,12 +312,27 @@ export function startBench({ store, mode }) {
     return {
       grade: GRADES[grade],
       remaining: chemical === 'diffuser' ? GRADES[grade].diffuserBudget : GRADES[grade].sprayBudget,
-      take: () => drill ? true : commit({ type: 'dose', id: runId, chemical, grade, application }),
+      take() {
+        if (drill) return true;
+        const run = store.state.activity;
+        if (run?.kind === 'solo' && !run.packed[chemical][grade]) {
+          if (Object.values(run.packed[chemical]).some(Boolean)) {
+            report(`${GRADES[grade].name} ${CHEMICALS[chemical]} is empty. Switch grades.`);
+          } else {
+            supplyShortages.add(chemical);
+            report(`No ${CHEMICALS[chemical]} left in the kit.`);
+          }
+          return false;
+        }
+        return commit({ type: 'dose', id: runId, chemical, grade, application });
+      },
     };
   }
 
   function benchSnapshot() {
-    return { version: 1, clock: performance.now(), wall: Date.now(), id: runId, specimen, harvest, blade, settings };
+    const snapshot = { version: 1, clock: performance.now(), wall: Date.now(), id: runId, specimen, harvest, blade, settings };
+    if (supplyShortages.size) snapshot.supplyShortages = [...supplyShortages];
+    return snapshot;
   }
 
   function persist() {

@@ -12,11 +12,12 @@ export function startCareerUI(store, params) {
   const root = document.querySelector('#career-screen');
   root.hidden = false;
   document.querySelector('#open-collection').addEventListener('click', () => navigate('collection'));
-  let route = Object.hasOwn(ROUTES, params.get('route')) ? params.get('route') : 'local';
+  const receiptById = (id) => store.state.receipts.find((receipt) => receipt.id === id);
+  const initialReceipt = receiptById(params.get('receipt'));
+  let route = Object.hasOwn(ROUTES, params.get('route')) ? params.get('route') : initialReceipt?.route ?? 'local';
   let view = params.get('view') ?? 'port';
   let inspected = params.get('find');
-  let packed = emptyStock();
-  let lastLoadout = null;
+  let packed = packDefault(initialReceipt?.route === route ? initialReceipt.packing : undefined);
   let selected = new Set();
   let warning = '';
   let turn = new Map();
@@ -39,8 +40,6 @@ export function startCareerUI(store, params) {
     }
     return stock;
   }
-  packed = packDefault();
-
   function recordDev(action) {
     if (!import.meta.env.DEV) return;
     try {
@@ -63,7 +62,7 @@ export function startCareerUI(store, params) {
     render();
   }
 
-  function navigate(to, id = null) {
+  function navigate(to, id = null, receiptId = null) {
     if (view === 'contracts' && to === 'port') recordDev('left-crew-board');
     view = to;
     inspected = id;
@@ -74,6 +73,8 @@ export function startCareerUI(store, params) {
     if (view !== 'contracts') params.delete('contract');
     if (id) params.set('find', id);
     else params.delete('find');
+    if (receiptId) params.set('receipt', receiptId);
+    else params.delete('receipt');
     history.replaceState(null, '', `?${params}`);
     if (view === 'dealer' && !store.state.order && !store.state.activity && !store.state.legacy && !store.problem) {
       dispatch({ type: 'openOrder' });
@@ -99,16 +100,18 @@ export function startCareerUI(store, params) {
 
   function render() {
     const state = store.state;
+    const receipt = receiptById(params.get('receipt'));
+    const repeatTrip = receipt?.kind === 'solo' && receipt.route === route ? receipt : null;
     Object.assign(settings, state.settings);
     const routeView = state.activity ? activityView(state) :
       ({
-        solo: () => soloView(state, route, packed, lastLoadout),
-        dealer: () => dealerView(state, selected),
+        solo: () => soloView(state, route, packed, repeatTrip),
+        dealer: () => dealerView(state, selected, receipt),
         contracts: () => contractsView(state, params.get('contract')),
-        outfitter: () => outfitterView(state),
-        receipt: () => receiptView(state),
+        outfitter: () => outfitterView(state, repeatTrip),
+        receipt: () => receiptView(state, receipt),
         collection: () => collectionView(state),
-        journal: () => collectionView(state, 'all', inspected),
+        journal: () => collectionView(state, 'all', inspected, receipt),
         pearl: () => state.pearls[inspected]?.status === 'kept' ? keptView(state.pearls[inspected]) : collectionView(state),
       }[view]?.() ?? portView(state));
     const focus = document.activeElement?.dataset;
@@ -117,7 +120,8 @@ export function startCareerUI(store, params) {
       <span><strong>${state.reputation}</strong> standing</span><span><strong>${state.capacity}</strong> case ${state.capacity === 1 ? 'slot' : 'slots'}</span>
     </div>${warning ? `<p class="career-warning" role="status">${escape(warning)}</p>` : ''}${routeView}`;
     if (store.problem) {
-      const available = ['view', 'route', 'route-link', 'repeat', 'repeat-shift', 'find', 'inspect-pearl', 'turn', 'practice', 'practice-find', 'practice-grade'];
+      const available = ['view', 'route', 'route-link', 'repeat', 'repeat-shift', 'review-offers', 'receipt-find',
+        'open-receipt', 'outfit-trip', 'resume-packing', 'find', 'inspect-pearl', 'turn', 'practice', 'practice-find', 'practice-grade'];
       for (const control of root.querySelectorAll('[data-act]')) {
         if (!available.includes(control.dataset.act)) control.disabled = true;
       }
@@ -160,14 +164,13 @@ export function startCareerUI(store, params) {
     'leave-legacy': () => confirmLeave('Leave saved harvest?', 'The working specimen will be discarded.', 'Leave specimen',
       () => dispatch({ type: 'leaveLegacy', confirmed: true })),
     route(id) {
+      if (route === id) return;
       route = id;
-      lastLoadout = null;
       navigate('solo');
     },
     'route-link'(id) {
       route = id;
       packed = packDefault();
-      lastLoadout = null;
       navigate('solo');
     },
     'pack-less'(value) { changePacking(value, -1); },
@@ -205,10 +208,7 @@ export function startCareerUI(store, params) {
     }),
     'buy-case': () => dispatch({ type: 'buyCase', capacity: store.state.capacity + 1 }),
     'buy-kit'(value) {
-      dispatch({ type: 'buyKit', tier: Number(value) }, () => {
-        packed = packDefault(packed, true);
-        lastLoadout = null;
-      });
+      dispatch({ type: 'buyKit', tier: Number(value) }, () => { packed = packDefault(packed, true); });
     },
     equip(value) {
       const [kind, id] = value.split('/');
@@ -237,10 +237,19 @@ export function startCareerUI(store, params) {
     'decline-order': (id) => dispatch({ type: 'declineOrder', id }, () => { selected = new Set(); }),
     pin: (goal) => dispatch({ type: 'pin', goal }),
     repeat(id) {
-      route = id;
-      lastLoadout = store.state.receipts.at(-1).packing;
-      packed = packDefault(lastLoadout);
-      navigate('solo');
+      const receipt = receiptById(id);
+      if (receipt?.kind !== 'solo') return;
+      route = receipt.route;
+      packed = packDefault(receipt.packing);
+      navigate('solo', null, id);
+    },
+    'review-offers': (id) => navigate('dealer', null, id),
+    'open-receipt': (id) => navigate('receipt', null, id),
+    'outfit-trip': (id) => navigate('outfitter', null, id),
+    'resume-packing': (id) => navigate('solo', null, id),
+    'receipt-find'(id) {
+      const receiptId = params.get('receipt') ?? store.state.receipts.at(-1)?.id;
+      navigate('journal', id, receiptId);
     },
     'repeat-shift': (id) => {
       params.set('contract', id);

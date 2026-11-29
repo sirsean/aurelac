@@ -221,8 +221,10 @@ export function continuePeel(specimen, gesture, time) {
     specimen.attachments[index].state = 'torn';
     specimen.attachments[index].tearAt = catchPoint?.point ?? anchors[index];
     gesture.finished = true;
-    if (dryPull) event = 'dry-tear';
-    else if (reversePull) event = 'reverse-tear';
+    if (dryPull) {
+      specimen.attachments[index].tear = 'dry';
+      event = 'dry-tear';
+    } else if (reversePull) event = 'reverse-tear';
     else event = 'tear';
   } else if (index === end) {
     gesture.finished = true;

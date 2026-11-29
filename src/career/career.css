@@ -151,6 +151,7 @@
   font-weight: 700;
 }
 .packing legend span { float: right; color: var(--muted); }
+.packing .previous-packing { margin: 3px 0 6px; font-size: .84rem; color: var(--muted); }
 .packing-row, .stock-row {
   display: flex;
   align-items: center;
@@ -246,6 +247,12 @@
   border-left: 4px solid var(--red);
   background: #f6e8cd84;
 }
+.trip-review {
+  margin-top: 14px;
+  padding: 2px 0 5px 11px;
+  border-left: 3px solid var(--rule);
+}
+.trip-review .career-stats { margin: 7px 0; }
 .career-pearl-list { display: grid; grid-template-columns: repeat(auto-fill,minmax(118px,1fr)); gap: 9px; list-style: none; padding: 0; }
 .route-spread .route-illustration { margin: 0 0 10px; }
 .find-links { list-style: none; padding: 0; }
@@ -268,6 +275,7 @@
 .journal-best { display: flex; align-items: center; gap: 7px; padding: 2px; border: 1px solid var(--rule); }
 .journal-best canvas { width: 48px; height: 48px; }
 .trip-journal li { padding: 4px; }
+.trip-journal button { white-space: normal; text-align: left; }
 .career-appraisal-terms {
   margin: 9px 0 0;
   padding-top: 7px;

@@ -245,6 +245,75 @@ async function checkStorageFailure() {
   }
 }
 
+async function checkTripReview() {
+  const context = await browser.newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
+  const step = (save, type, fields = {}) => applyCareer(save, { type, ...fields }, 0);
+  try {
+    const start = createCareer(6);
+    start.wallet = 35;
+    start.capacity = 2;
+    start.soloTrips = 1;
+    start.locker.diffuser.standard = 1;
+    const pinned = step(start, 'pin', { goal: 'case' });
+    function harvestFirst(packing) {
+      const found = step(step(pinned, 'depart', { route: 'flats', packing }), 'search');
+      assert.equal(found.activity.candidate.layoutSeed, 2559894020);
+      return harvestWithGestures(step(found, 'take', { id: found.activity.candidate.id }), { depth: 3 });
+    }
+    const original = harvestFirst({ diffuser: { basic: 2 }, fazer: { basic: 2 } });
+    assert.equal(original.appraisal.clarity, 88);
+    const returned = step(original.state, 'leave');
+    const receipt = returned.receipts.at(-1);
+    const [find] = receipt.finds;
+    assert.deepEqual(returned.journal[find].supplyShortages, ['diffuser']);
+
+    const review = await context.newPage();
+    const press = (name) => review.getByRole('button', { name, exact: true }).tap();
+    const snapshot = () => review.evaluate((key) => JSON.parse(localStorage.getItem(key)), CAREER_KEY);
+    await review.addInitScript(({ key, save }) => {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(save));
+    }, { key: CAREER_KEY, save: returned });
+    await review.goto(new URL('?view=receipt', url).href);
+    const notes = review.getByRole('region', { name: 'Last trip notes' });
+    assert.match(await notes.textContent(), /Dry ground[\s\S]*88 clarity[\s\S]*No Diffuser left at the deep-set whorl/);
+    assert.doesNotMatch(await notes.textContent(), /No Fazer left/);
+    await review.screenshot({ path: 'playtest-results/career-trip-review.png' });
+    await press('Inspect specimen');
+    assert.equal(new URL(review.url()).searchParams.get('find'), find);
+    await review.getByRole('heading', { name: 'Deep-set whorl', exact: true }).waitFor();
+    await press('Receipt');
+    await press('Review dealer offers');
+    await press(`Sell for ${returned.pearls[find].offer} coins`);
+    await press('Pin order');
+    await press('Trip receipt');
+    const goal = review.locator('.pinned-goal');
+    assert.match(await goal.textContent(), /Save for a 3-slot case\s*39 \/ 40/);
+    assert.doesNotMatch(await goal.textContent(), /matched flats pair/i);
+
+    await press('Review repeat loadout');
+    await review.reload();
+    await review.getByRole('heading', { name: 'Solo expedition', exact: true }).waitFor();
+    assert.equal(await review.getByLabel('Basic Diffuser packed', { exact: true }).textContent(), '2');
+    assert.match(await notes.textContent(), /Pack one extra dose of Diffuser/);
+    await press('Outfitter');
+    await press('Back to packing');
+    await press('Pack Standard Diffuser dose');
+    await review.screenshot({ path: 'playtest-results/career-repeat-packing.png' });
+    assert.equal(await review.evaluate(() => document.documentElement.scrollWidth), 320);
+    await press('Depart');
+    const next = await snapshot();
+    assert.equal(next.activity.route, 'flats');
+    assert.deepEqual(next.activity.outbound.diffuser, { basic: 2, standard: 1, premium: 0 });
+    const matched = harvestFirst(next.activity.outbound);
+    assert.equal(matched.appraisal.clarity, 92);
+    assert.equal(matched.appraisal.outcome, 'Pristine');
+    assert.equal(matched.state.journal[find].supplyShortages, undefined);
+    console.log('Dry Flats touch review: the recorded shortage prompted one extra Diffuser dose. The matched seed improved from 88 clarity to pristine at 92.');
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   await mkdir('playtest-results', { recursive: true });
   await page.addInitScript(({ key, snapshot }) => {
@@ -302,14 +371,16 @@ try {
     assert.equal(state.wallet, after.wallet + state.receipts.at(-1).totals.pay);
     await screenshot('crew-receipt');
     console.log(`Touch Survey Crew: ${crew.outcome}, ${state.receipts.at(-1).totals.pay} coins, ${crew.seconds.toFixed(1)} s, no personal pearl.`);
-    await button('Collection').first().tap();
-    await tap('Field journal');
-    await page.getByRole('heading', { name: 'Crew discoveries' }).locator('..').getByRole('button').first().tap();
+    await tap('Inspect specimen');
+    assert.equal(new URL(page.url()).searchParams.get('find'), crew.id);
+    await tap('Receipt');
+    await tap('Inspect specimen');
     await tap('Practice this specimen');
     await page.getByRole('heading', { name: 'Harvest bench', exact: true }).waitFor();
     assert.equal((await saved()).wallet, state.wallet);
     assert.deepEqual((await saved()).pearls, state.pearls);
     await checkMatureCareer();
+    await checkTripReview();
   }
   await checkStorageFailure();
   assert.deepEqual(errors, []);

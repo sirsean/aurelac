@@ -33,8 +33,11 @@ function routeImage(route, className = '') {
 }
 
 export function goalCard(state, receipt) {
-  const progress = goalProgress(state);
-  if (!progress || receipt && (receipt.goalBefore === null || receipt.goalAfter <= receipt.goalBefore)) return '';
+  const tracked = receipt?.trackedGoal;
+  const progress = receipt
+    ? tracked?.after > tracked?.before && { caption: tracked.caption, current: tracked.after, target: tracked.target }
+    : goalProgress(state);
+  if (!progress) return '';
   return `<section class="pinned-goal"><strong>${e(progress.caption)}</strong><span>${progress.current} / ${progress.target}</span></section>`;
 }
 
@@ -78,6 +81,7 @@ export function soloView(state, routeId, packing, reviewed) {
     const packed = packing[chemical];
     const total = Object.values(packed).reduce((sum, n) => sum + n, 0);
     return `<fieldset class="packing"><legend>${label} <span>${total} / ${limit}</span></legend>
+      ${reviewed ? `<p class="previous-packing">Last packed ${e(gradeCounts(reviewed.packing?.[chemical]))}.</p>` : ''}
       ${Object.entries(GRADES).map(([grade, spec]) => {
         const available = grade === 'basic' ? free : state.locker[chemical][grade];
         const value = `${chemical}/${grade}`;
@@ -100,9 +104,10 @@ export function soloView(state, routeId, packing, reviewed) {
       <dl class="career-stats">${stat('Ground report', condition.name)}${stat('Case capacity', `${state.capacity} ${state.capacity === 1 ? 'slot' : 'slots'}`)}
       ${stat('Fare', coin(route.fare))}${stat('After fare', state.wallet >= route.fare ? coin(state.wallet - route.fare) : 'Insufficient coins')}</dl>
       <p class="desk-observation">${e(OBSERVATIONS.passage[report.condition][report.remark])} ${e(condition.description)}</p>
-      ${reviewed ? `<p class="career-inline-note">Last packed ${e(kitSummary(reviewed))}. Available doses are selected for this trip.</p>` : ''}
+      ${reviewed ? tripReview(state, reviewed, false) : ''}
     </section>${shelf('Pack supplies', grids + '<p class="career-inline-note">Unused paid doses return to your locker. Free issues expire when you get back.</p>'
-      + (SUPPLY_KITS[(state.kitTier ?? 0) + 1] ? actions(button('Upgrade supply kit', 'view', { value: 'outfitter' })) : ''))}</div>
+      + (reviewed ? actions(button('Outfitter', 'outfit-trip', { value: reviewed.id }))
+        : SUPPLY_KITS[(state.kitTier ?? 0) + 1] ? actions(button('Upgrade supply kit', 'view', { value: 'outfitter' })) : ''))}</div>
     <div class="loadout-dock"><div><strong>${e(route.name)}</strong><small>${coin(route.fare)} fare · ${state.capacity} ${state.capacity === 1 ? 'slot' : 'slots'}</small></div>
       ${button('Depart', 'depart', { primary: true, disabled: state.wallet < route.fare })}</div>`;
 }
@@ -194,7 +199,7 @@ function pearlCard(pearl, options) {
     ${actions(button('Turn under light', 'turn', { value: pearl.id }) + options)}</div></article>`;
 }
 
-export function dealerView(state, chosen) {
+export function dealerView(state, chosen, receipt) {
   const pearls = Object.values(state.pearls).filter(({ status }) => status === 'dealer' || status === 'kept');
   const order = state.order;
   let commission = '';
@@ -219,7 +224,9 @@ export function dealerView(state, chosen) {
       (pearl.status === 'dealer' ? button('Keep in collection', 'keep', { value: pearl.id }) : '')
       + button(`Sell for ${coin(pearl.offer)}`, 'sell', { value: pearl.id, primary: true }))).join('')
     : '<p class="career-inline-note">Your offers appear here when you return with pearls.</p>';
-  return `${heading('Dealer', 'Appraisal counter', back(), 'Dealer')}${matchesOrder || !pearls.length ? commission + offers : offers + commission}`;
+  return `${heading('Dealer', 'Appraisal counter', back(), 'Dealer')}
+    ${receipt ? actions(button('Trip receipt', 'open-receipt', { value: receipt.id })) : ''}
+    ${matchesOrder || !pearls.length ? commission + offers : offers + commission}`;
 }
 
 function gradeComparison() {
@@ -239,7 +246,7 @@ function gradeComparison() {
     </figure>`).join('')}</div>`;
 }
 
-export function outfitterView(state) {
+export function outfitterView(state, reviewed) {
   const next = CASE_PRICES[state.capacity - 1];
   const kit = supplyKit(state);
   const nextTier = (state.kitTier ?? 0) + 1;
@@ -261,7 +268,8 @@ export function outfitterView(state) {
       <small>${grade === 'basic' ? `Up to ${kit.free} free at passage` : `${state.locker[chemical][grade]} in locker`}</small></span>
       ${item.price ? button(`Buy · ${coin(item.price)}`, 'buy-dose', { value: `${chemical}/${grade}`, disabled: state.wallet < item.price }) : ''}
     </div>`).join(''))).join('');
-  return `${heading('Outfitter', 'Locker and tools')}
+  const nav = reviewed ? button('Back to packing', 'resume-packing', { value: reviewed.id }) : back();
+  return `${heading('Outfitter', 'Locker and tools', nav)}
     <div class="career-columns">${shelf('Storage case', `<p>${state.capacity} of 6 slots fitted. ${next ? `Next upgrade adds one slot for ${coin(next)}.` : 'All slots fitted.'}</p>
       ${next ? actions(button(`Fit ${state.capacity + 1} slots`, 'buy-case', { primary: true, disabled: state.wallet < next })
         + button('Pin case goal', 'pin', { value: 'case' })) : ''}`, 'Case')}
@@ -292,14 +300,47 @@ export function contractsView(state, reviewing) {
     }).join('')}</div>`;
 }
 
-export function kitSummary(stock) {
-  const used = Object.entries(stock ?? {}).flatMap(([chemical, grades]) =>
-    Object.entries(grades).filter(([, count]) => count).map(([grade, count]) => `${count} ${grade} ${chemical}`));
-  return used.length ? used.join(', ') : 'No doses';
+function gradeCounts(stock = {}) {
+  return Object.entries(stock).filter(([, count]) => count)
+    .map(([grade, count]) => `${count} ${GRADES[grade].name}`).join(', ') || 'no doses';
 }
 
-function foreman(state, receipt) {
-  const find = state.journal[receipt.notable];
+function doseCount(stock = {}) {
+  return Object.values(stock).reduce((sum, count) => sum + count, 0);
+}
+
+function tripReview(state, receipt, onReceipt = true) {
+  const finds = Object.values(state.journal).filter((find) => find.activity === receipt.id);
+  const shortages = Object.keys(CHEMICALS).flatMap((chemical) => {
+    const find = finds.find((item) => item.supplyShortages?.includes(chemical));
+    return find ? [{ label: CHEMICALS[chemical], find }] : [];
+  });
+  const notable = shortages[0]?.find ?? finds.find(({ outcome }) => outcome === 'ruined')
+    ?? finds.find(({ outcome }) => outcome === 'clouded')
+    ?? finds.find(({ outcome }) => outcome === 'sound' || outcome === 'Abandoned');
+  const observations = notable?.appraisal?.observation ?? notable?.injury;
+  const supplies = shortages.map(({ label }) => label).join(' and ');
+  const advice = supplies ? `Pack one extra dose of ${supplies} or save a dose for a later specimen.`
+    : notable?.dryTear ? 'Wet the next fold again as soon as the sheen goes matte.'
+      : notable?.untreatedCoating ? 'Spray any amber patches and wipe them before closing the case.' : '';
+  const counts = Object.entries(CHEMICALS).map(([chemical, label]) => {
+    const used = doseCount(receipt.used[chemical]);
+    const packed = doseCount(receipt.packing?.[chemical]);
+    return stat(label, `${used} of ${packed} used`);
+  }).join('');
+  return `<section class="trip-review" aria-label="Last trip notes">
+    <p class="eyebrow">${onReceipt ? 'Field notes' : 'Last trip'} · ${e(CONDITIONS[receipt.condition].name)}</p>
+    <dl class="career-stats">${counts}</dl>
+    ${notable ? `<p><strong>${e(NESTS[notable.presentation].name)} · ${e(nodeCode(notable.seed))} · ${e(tone(notable.outcome))}
+      ${notable.appraisal && notable.outcome !== 'ruined' ? ` · ${e(notable.appraisal.clarity)} clarity` : ''}</strong>
+      ${typeof observations === 'string' ? `<br>${e(observations)}` : ''}</p>` : ''}
+    ${shortages.map(({ label, find }) => `<p>No ${e(label)} left at the ${e(NESTS[find.presentation].name.toLowerCase())}.</p>`).join('')}
+    ${advice ? `<p class="career-inline-note">${e(advice)}</p>` : ''}
+    ${onReceipt && notable ? actions(button('Inspect specimen', 'receipt-find', { value: notable.id })) : ''}
+  </section>`;
+}
+
+function foreman(find, receipt) {
   if (!find) return 'No deliveries this shift.';
   const nest = NESTS[find.presentation].name.toLowerCase();
   if (find.outcome === 'ruined') {
@@ -311,12 +352,12 @@ function foreman(state, receipt) {
   return `The ${nest} came in ${find.outcome}.`;
 }
 
-export function receiptView(state) {
-  const receipt = state.receipts.at(-1);
+export function receiptView(state, receipt = state.receipts.at(-1)) {
   if (!receipt) return `${heading('Receipts')}<p>No completed trips or shifts yet.</p>`;
   const solo = receipt.kind === 'solo';
   const { totals } = receipt;
   const title = receipt.terms.name;
+  const notable = state.journal[receipt.notable];
   const outstanding = solo && receipt.finds.some((id) => state.pearls[id]?.status === 'dealer');
   const kept = solo ? receipt.finds.reduce((sum, id) => sum
     + (state.pearls[id]?.status === 'kept' ? state.pearls[id].offer : 0), 0) : 0;
@@ -331,13 +372,16 @@ export function receiptView(state) {
       + stat('Net realized', coin(receipt.realized - receipt.terms.fare - cost))
       : stat('Accepted', totals.accepted) + stat('Pristine', totals.pristine) + stat('Ruined', totals.ruined) + stat('Paid', coin(totals.pay))
       + stat('Standing change', signed(receipt.reputationChange))}</dl>
-    <p>${solo ? `Used ${e(kitSummary(receipt.used).toLowerCase())}.` : e(foreman(state, receipt))}</p>
-    ${actions(outstanding ? button('Review dealer offers', 'view', { value: 'dealer', primary: true })
-      : solo ? button('Repeat route', 'repeat', { value: receipt.route, primary: true })
-        : button('Another shift', 'repeat-shift', { value: receipt.contract, primary: true }) )}</section>${goalCard(state, receipt)}`;
+    ${solo ? tripReview(state, receipt) : `<p>${e(foreman(notable, receipt))}</p>`}
+    ${actions(solo
+      ? (outstanding ? button('Review dealer offers', 'review-offers', { value: receipt.id, primary: true }) : '')
+        + button('Review repeat loadout', 'repeat', { value: receipt.id, primary: !outstanding })
+      : (notable ? button('Inspect specimen', 'receipt-find', { value: notable.id }) : '')
+        + button('Another shift', 'repeat-shift', { value: receipt.contract, primary: true }))}
+    </section>${goalCard(state, receipt)}`;
 }
 
-export function collectionView(state, journalRoute, findId) {
+export function collectionView(state, journalRoute, findId, receipt) {
   const owned = Object.values(state.pearls).filter(({ status }) => status === 'kept');
   if (findId) {
     const find = state.journal[findId];
@@ -345,7 +389,8 @@ export function collectionView(state, journalRoute, findId) {
     if (find) {
       const route = ROUTES[find.route];
       const nest = NESTS[find.presentation];
-      return `${heading(nest.name, route?.name ?? (CONTRACTS[find.contract]?.name ?? 'Field journal'), back('Field journal', 'journal'))}
+      const nav = receipt ? button('Receipt', 'open-receipt', { value: receipt.id }) : back('Field journal', 'journal');
+      return `${heading(nest.name, route?.name ?? (CONTRACTS[find.contract]?.name ?? 'Field journal'), nav)}
         <section class="encounter-card career-card">${encounterPlate(find, route?.ground ?? '#827b63', route)}
         <div class="encounter-description"><h2>${e(tone(find.outcome))}</h2><p>${e(nest.clue)}</p>
         <p>${e(find.appraisal?.observation ?? (typeof find.injury === 'string' ? find.injury : 'Exterior observation filed.'))}</p>
@@ -384,8 +429,10 @@ export function collectionView(state, journalRoute, findId) {
   return `${heading('Field journal', 'Collection', back('Specimen tray', 'collection'))}
     ${goalCard(state)}<div class="career-columns">${routes}</div>
     ${shelf('Crew discoveries', `<ul class="find-links">${finds.filter(({ contract }) => contract).reverse().map(findLink).join('')}</ul>`)}
-    ${shelf('Trip log', `<ol class="trip-journal">${[...receipts].reverse().map((receipt) => `<li>${e(receipt.terms.name)} · ${receipt.kind === 'solo'
-      ? `${receipt.finds.length} packed · ${coin(receipt.realized)} realized` : `${receipt.totals.accepted} accepted · ${coin(receipt.totals.pay)}`}</li>`).join('')}</ol>`)}`;
+    ${shelf('Trip log', `<ol class="trip-journal">${[...receipts].reverse().map((receipt) => `<li>${button(
+      `${receipt.terms.name} · ${receipt.kind === 'solo' ? `${receipt.finds.length} packed · ${coin(receipt.realized)} realized`
+        : `${receipt.totals.accepted} accepted · ${coin(receipt.totals.pay)}`}`,
+      'open-receipt', { value: receipt.id })}</li>`).join('')}</ol>`)}`;
 }
 
 function findLink(find) {

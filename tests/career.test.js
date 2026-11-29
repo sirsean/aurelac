@@ -436,6 +436,35 @@ test('the dry tight-fold fixture rewards saving standard diffuser until the last
   assert.equal(imperfect.state.activity.used.diffuser.standard, 1);
 });
 
+test('sales update the goal tracked by their trip after the player pins a different goal', () => {
+  let state = at(createCareer(11805), 'pin', { goal: 'case' });
+  state = take(at(at(state, 'depart', { route: 'local' }), 'search'));
+  const first = harvestWithGestures(state, { depth: 2 });
+  state = at(first.state, 'leave');
+  const receipt = state.receipts.at(-1);
+  assert.equal(receipt.trackedGoal.before, 0);
+  assert.equal(receipt.trackedGoal.after, 0);
+  state = at(at(at(state, 'openOrder'), 'pin', { goal: 'order' }), 'sell', { id: receipt.finds[0] });
+  const recorded = state.receipts.at(-1).trackedGoal;
+  assert.equal(state.goal.type, 'order');
+  assert.deepEqual(recorded.rule, { type: 'case', capacity: 2, price: 18 });
+  assert.equal(recorded.after, 18);
+  state = at(state, 'buyCase', { capacity: 2 });
+  assert.deepEqual(state.receipts.at(-1).trackedGoal, recorded);
+});
+
+test('a lost crew specimen takes precedence over an equally important success in the foreman note', () => {
+  let state = at(createCareer(4347), 'hire', { contract: 'survey' });
+  state = terminal(take(state), appraisal());
+  state = take(state);
+  const id = state.activity.working.encounter.id;
+  const lost = harvestWithGestures(state, { aim: 'ruin' });
+  state = at(lost.state, 'leave');
+  assert.equal(state.receipts.at(-1).notable, id);
+  assert.equal(state.journal[id].outcome, 'ruined');
+  assert.ok(Number.isFinite(state.journal[id].injury.x));
+});
+
 test('a one-search pass can give up a real candidate and reach empty ground without a reroll', () => {
   let state = createCareer(0);
   state.soloTrips = 1;
