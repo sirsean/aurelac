@@ -1,5 +1,5 @@
 import { applyCareer, createCareer, emptyStock } from '../src/career/model.js';
-import { CASE_PRICES, GRADES, ROUTES } from '../src/career/content.js';
+import { CASE_PRICES, GRADES, ROUTES, supplyKit } from '../src/career/content.js';
 import { gradeOf } from '../src/career/economy.js';
 import { harvestWithGestures } from '../tests/fixtures/career-harvest.mjs';
 
@@ -10,16 +10,19 @@ function solo(seed, route, capacity, kit = 'free', choice = 'fill') {
   // This harness starts mature comparison profiles at the same ledger.
   save.wallet = 500;
   save.capacity = capacity;
+  save.kitTier = capacity >= 5 ? 3 : capacity >= 3 ? 2 : capacity - 1;
   save.soloTrips = 1;
+  const { limit, free } = supplyKit(save);
   const packing = emptyStock();
   const grades = kit === 'premium' ? ['premium', 'basic'] : kit === 'free' ? ['basic'] : ['standard', 'basic'];
   for (const chemical of Object.keys(packing)) {
-    packing[chemical].basic = 2;
+    packing[chemical].basic = free;
     if (kit === 'free') continue;
     const paid = grades[0];
-    const qty = kit === 'mixed' ? 1 : 2;
+    const qty = kit === 'mixed' ? Math.max(1, Math.floor(capacity / 2)) : capacity * 2;
     for (let index = 0; index < qty; index++) save = act(save, 'buyDose', { chemical, grade: paid });
     packing[chemical][paid] = qty;
+    packing[chemical].basic = Math.min(free, limit - qty);
   }
   const specimens = [];
   let passed = 0;

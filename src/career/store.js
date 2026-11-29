@@ -1,6 +1,7 @@
 import { collectedPearls, loadWorkbench } from '../save.js';
 import { createCareer, applyCareer, CAREER_VERSION } from './model.js';
 import { offerFor } from './economy.js';
+import { SUPPLY_KITS } from './content.js';
 
 export const CAREER_KEY = 'aurelac.career.v2';
 
@@ -29,14 +30,16 @@ export function readCareer(storage) {
   const raw = storage.getItem(CAREER_KEY);
   if (raw === null) return null;
   const save = JSON.parse(raw);
+  const kitTier = save?.kitTier ?? 0;
   if (save?.version !== CAREER_VERSION || !Number.isInteger(save.revision)
     || !Number.isInteger(save.wallet) || save.wallet < 0
     || !Number.isInteger(save.reputation) || save.reputation < 0 || save.reputation > 100
     || !Number.isInteger(save.capacity) || save.capacity < 1 || save.capacity > 6
+    || !Number.isInteger(kitTier) || !SUPPLY_KITS[kitTier]
     || !save.gear || !save.locker || !save.settings || !save.offers || !save.pearls || !save.journal || !Array.isArray(save.receipts)) {
     throw new Error('The saved career could not be read. Your existing data is still on this device.');
   }
-  return save;
+  return { ...save, kitTier };
 }
 
 export async function openCareerStore() {

@@ -32,7 +32,8 @@ export function dryMembrane(specimen, time) {
   let wet = false;
   for (const attachment of specimen.attachments) {
     if (attachment.state !== 'attached' || attachment.wetness === 0) continue;
-    attachment.wetness = Math.max(0, attachment.wetness - elapsed / TUNING.dryingTime);
+    const duration = TUNING.dryingTime * (attachment.retention ?? 1);
+    attachment.wetness = Math.max(0, attachment.wetness - elapsed / duration);
     wet ||= attachment.wetness > 0;
   }
   return wet;
@@ -146,6 +147,7 @@ function diffuserContact(specimen, location, travel, application) {
       if (application.denied) return false;
     }
     attachment.wetness = clamp(attachment.wetness + travel * (1 - alongFold / radius) / 12);
+    attachment.retention = application?.grade.retention ?? 1;
     touched = true;
   }
   if (application && touched) application.remaining -= travel;

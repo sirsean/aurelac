@@ -4,8 +4,8 @@ import { gradeOf, depthOf, eligibleForOrder, orderTotal } from './economy.js';
 import { goalProgress, shiftTotals } from './model.js';
 import { escape as e, button } from './dom.js';
 import {
-  BLADES, STONES, CASE_PRICES, CHEMICALS, CONDITIONS, CONTRACTS, FREE_ISSUE, GRADES, NESTS,
-  OBSERVATIONS, ORDERS, PACK_LIMIT, ROUTES, routeSearches,
+  BLADES, STONES, CASE_PRICES, CHEMICALS, CONDITIONS, CONTRACTS, GRADES, NESTS,
+  OBSERVATIONS, ORDERS, ROUTES, SUPPLY_KITS, routeSearches, supplyKit,
 } from './content.js';
 
 const coin = (n) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
@@ -73,18 +73,19 @@ export function soloView(state, routeId, packing, reviewed) {
   const route = ROUTES[routeId];
   const report = state.offers[routeId];
   const condition = CONDITIONS[report.condition];
+  const { limit, free } = supplyKit(state);
   const grids = Object.entries(CHEMICALS).map(([chemical, label]) => {
     const packed = packing[chemical];
     const total = Object.values(packed).reduce((sum, n) => sum + n, 0);
-    return `<fieldset class="packing"><legend>${label} <span>${total} / ${PACK_LIMIT}</span></legend>
+    return `<fieldset class="packing"><legend>${label} <span>${total} / ${limit}</span></legend>
       ${Object.entries(GRADES).map(([grade, spec]) => {
-        const available = grade === 'basic' ? FREE_ISSUE : state.locker[chemical][grade];
+        const available = grade === 'basic' ? free : state.locker[chemical][grade];
         const value = `${chemical}/${grade}`;
         return `<div class="packing-row"><span><strong>${spec.name}</strong><small>${grade === 'basic' ? 'Free issue' : `${available} in locker`}</small></span>
           <div class="dose-stepper">
           ${button('−', 'pack-less', { value, disabled: packed[grade] === 0, extra: `aria-label="Remove ${spec.name} ${label} dose"` })}
           <output aria-label="${spec.name} ${label} packed">${packed[grade]}</output>
-          ${button('+', 'pack-more', { value, disabled: total >= PACK_LIMIT || packed[grade] >= available, extra: `aria-label="Pack ${spec.name} ${label} dose"` })}
+          ${button('+', 'pack-more', { value, disabled: total >= limit || packed[grade] >= available, extra: `aria-label="Pack ${spec.name} ${label} dose"` })}
           </div></div>`;
       }).join('')}</fieldset>`;
   }).join('');
@@ -100,7 +101,8 @@ export function soloView(state, routeId, packing, reviewed) {
       ${stat('Fare', coin(route.fare))}${stat('After fare', state.wallet >= route.fare ? coin(state.wallet - route.fare) : 'Insufficient coins')}</dl>
       <p class="desk-observation">${e(OBSERVATIONS.passage[report.condition][report.remark])} ${e(condition.description)}</p>
       ${reviewed ? `<p class="career-inline-note">Last packed ${e(kitSummary(reviewed))}. Available doses are selected for this trip.</p>` : ''}
-    </section>${shelf('Pack supplies', grids + '<p class="career-inline-note">Unused paid doses return to your locker. Free issues expire when you get back.</p>')}</div>
+    </section>${shelf('Pack supplies', grids + '<p class="career-inline-note">Unused paid doses return to your locker. Free issues expire when you get back.</p>'
+      + (SUPPLY_KITS[(state.kitTier ?? 0) + 1] ? actions(button('Upgrade supply kit', 'view', { value: 'outfitter' })) : ''))}</div>
     <div class="loadout-dock"><div><strong>${e(route.name)}</strong><small>${coin(route.fare)} fare · ${state.capacity} ${state.capacity === 1 ? 'slot' : 'slots'}</small></div>
       ${button('Depart', 'depart', { primary: true, disabled: state.wallet < route.fare })}</div>`;
 }
@@ -220,9 +222,28 @@ export function dealerView(state, chosen) {
   return `${heading('Dealer', 'Appraisal counter', back(), 'Dealer')}${matchesOrder || !pearls.length ? commission + offers : offers + commission}`;
 }
 
+function gradeComparison() {
+  const basic = GRADES.basic;
+  const gain = (value, reference) => `+${Math.round((value / reference - 1) * 100)}%`;
+  return `<div class="grade-samples">${Object.entries(GRADES).map(([id, grade]) => `
+    <figure>
+      <div class="grade-swatch" style="--spread:${grade.spread}" aria-hidden="true"></div>
+      <figcaption>
+        <strong>${grade.name}</strong>
+        <small><b>Diffuser</b><br>${id === 'basic' ? 'Base spread and wet time'
+          : `${gain(grade.spread, basic.spread)} spread<br>${gain(grade.retention, basic.retention)} wet time`}</small>
+        <small><b>Fazer</b><br>${id === 'basic' ? 'Base reach and spray time'
+          : `${gain(grade.sprayReach, basic.sprayReach)} reach<br>${gain(grade.sprayBudget, basic.sprayBudget)} spray time`}</small>
+      </figcaption>
+      ${button('Try', 'practice-grade', { value: id, extra: `aria-label="Try ${grade.name} supplies"` })}
+    </figure>`).join('')}</div>`;
+}
+
 export function outfitterView(state) {
   const next = CASE_PRICES[state.capacity - 1];
-  const paidStock = Object.values(state.locker).some((grades) => grades.standard || grades.premium);
+  const kit = supplyKit(state);
+  const nextTier = (state.kitTier ?? 0) + 1;
+  const nextKit = SUPPLY_KITS[nextTier];
   const gear = [['blade', BLADES], ['stone', STONES]].map(([kind, items]) => shelf(kind === 'blade' ? 'Blades' : 'Stones',
     Object.entries(items).map(([id, item]) => {
       const equipped = state.gear[kind] === id;
@@ -236,17 +257,20 @@ export function outfitterView(state) {
     }).join(''))).join('');
   const stock = Object.entries(CHEMICALS).map(([chemical, label]) => shelf(label,
     Object.entries(GRADES).map(([grade, item]) => `<div class="stock-row"><span><strong>${item.name}</strong>
-      <small>${grade === 'basic' ? 'Two free issues at passage' : `${state.locker[chemical][grade]} in locker`}</small></span>
+      <small>${item.traits[chemical]}</small>
+      <small>${grade === 'basic' ? `Up to ${kit.free} free at passage` : `${state.locker[chemical][grade]} in locker`}</small></span>
       ${item.price ? button(`Buy · ${coin(item.price)}`, 'buy-dose', { value: `${chemical}/${grade}`, disabled: state.wallet < item.price }) : ''}
     </div>`).join(''))).join('');
   return `${heading('Outfitter', 'Locker and tools')}
     <div class="career-columns">${shelf('Storage case', `<p>${state.capacity} of 6 slots fitted. ${next ? `Next upgrade adds one slot for ${coin(next)}.` : 'All slots fitted.'}</p>
       ${next ? actions(button(`Fit ${state.capacity + 1} slots`, 'buy-case', { primary: true, disabled: state.wallet < next })
         + button('Pin case goal', 'pin', { value: 'case' })) : ''}`, 'Case')}
-      ${shelf('Compare the grades', `<p>${OBSERVATIONS.outfitter[Number(paidStock)]}</p>
-        <div class="grade-samples" aria-label="Diffuser spread on the same patch">${Object.values(GRADES).map((grade) =>
-          `<figure><span style="--spread:${grade.spread}"></span><figcaption>${grade.name}</figcaption>${button('Try', 'practice-grade', { value: grade.name.toLowerCase(), extra: `aria-label="Try ${grade.name} supplies"` })}</figure>`).join('')}</div>`)}</div>
-      <div class="career-columns">${stock}${gear}</div>`;
+      ${shelf('Supply kit', `<p>Holds ${kit.limit} doses each of Diffuser and Fazer. Passage issues up to ${kit.free} Basic doses of each for free.</p>
+        ${nextKit ? `<p>Next kit holds ${nextKit.limit} doses of each, with ${nextKit.free} free.</p>
+          ${actions(button(`Fit ${nextKit.limit}-dose kit · ${coin(nextKit.price)}`, 'buy-kit',
+          { value: nextTier, primary: true, disabled: state.wallet < nextKit.price }))}` : '<p>Largest kit fitted.</p>'}`, 'Kit')}</div>
+    ${shelf('Compare the grades', `<p>Try each grade on the practice bench. Figures compare a dose with Basic.</p>${gradeComparison()}`)}
+    <div class="career-columns">${stock}${gear}</div>`;
 }
 
 export function contractsView(state, reviewing) {

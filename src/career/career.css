@@ -227,14 +227,16 @@
 .order-choices label { display: flex; min-height: 44px; align-items: center; gap: 8px; }
 .order-choices input { accent-color: var(--red-dark); }
 .grade-samples { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; }
-.grade-samples figure { margin: 0; text-align: center; }
-.grade-samples span {
-  display: block;
+.grade-samples figure { display: flex; flex-direction: column; align-items: start; margin: 0; }
+.grade-swatch {
+  width: 100%;
   height: 42px;
   margin-bottom: 5px;
   background: radial-gradient(ellipse calc(14px * var(--spread)) 10px at center, #fff0d599 6%, #a16b778c 38%, transparent 100%), #bd8490;
   border: 1px solid var(--rule);
 }
+.grade-samples figcaption { flex: 1; }
+.grade-samples small { display: block; margin: 4px 0 8px; color: var(--muted); line-height: 1.2; }
 .pinned-goal {
   display: flex;
   justify-content: space-between;
@@ -297,6 +299,8 @@ body[data-career-bench] .workbench { --dock-space: 207px; }
   border: 0;
   background: transparent;
 }
+.bench-supplies label, .bench-supplies small { display: block; }
+.bench-supplies small { color: var(--muted); font-weight: 400; }
 
 @media (max-width: 640px) {
   .career-screen { --column-gap: 10px; width: calc(100% - 24px); }

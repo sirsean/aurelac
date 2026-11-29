@@ -174,6 +174,31 @@ async function checkMatureCareer() {
     assert.equal(final.pearls[keptOutsideOrder.id].status, 'kept');
     assert.equal(final.journal[pair[0].id].disposition, 'commission');
     console.log(`Mature fixture: six actual gesture-model pearls packed, selected commission paid ${base + bonus} coins through the touch UI, unselected favorite retained.`);
+    await mature.getByRole('button', { name: 'Port', exact: true }).tap();
+    await mature.getByRole('button', { name: /^Outfitter / }).tap();
+    const comparison = mature.locator('.grade-samples figure').filter({ hasText: 'Standard' });
+    assert.match(await comparison.textContent(), /\+65% spread/);
+    assert.match(await comparison.textContent(), /\+40% reach/);
+    await mature.getByRole('button', { name: 'Fit 8-dose kit · 12 coins', exact: true }).tap();
+    const diffuserStock = mature.getByRole('heading', { name: 'Diffuser', exact: true }).locator('..');
+    for (let count = 0; count < 2; count++) {
+      await diffuserStock.getByRole('button', { name: 'Buy · 2 coins', exact: true }).tap();
+    }
+    await mature.reload();
+    const upgraded = await mature.evaluate((key) => JSON.parse(localStorage.getItem(key)), CAREER_KEY);
+    assert.equal(upgraded.wallet, final.wallet - 16);
+    assert.equal(upgraded.kitTier, 1);
+    await mature.getByRole('button', { name: 'Port', exact: true }).tap();
+    await mature.getByRole('button', { name: /^Solo / }).tap();
+    assert.equal(await mature.getByLabel('Basic Diffuser packed', { exact: true }).textContent(), '6');
+    const addDose = mature.getByRole('button', { name: 'Pack Standard Diffuser dose', exact: true });
+    await addDose.tap();
+    await addDose.tap();
+    assert.ok(await addDose.isDisabled());
+    await mature.getByRole('button', { name: 'Depart', exact: true }).tap();
+    const departed = await mature.evaluate((key) => JSON.parse(localStorage.getItem(key)), CAREER_KEY);
+    assert.deepEqual(departed.activity.outbound.diffuser, { basic: 6, standard: 2, premium: 0 });
+    console.log('Touch Outfitter: bought and reloaded the upgraded kit, then departed with eight diffuser doses.');
   } finally {
     await context.close();
   }

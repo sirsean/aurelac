@@ -1,7 +1,7 @@
 import { createFeedback } from '../feedback.js';
 import { nodeFor } from '../nodes.js';
 import { drawRecordedPearl, loadPearlIllustration } from '../pearl-render.js';
-import { CHEMICALS, FREE_ISSUE, ORDERS, PACK_LIMIT, ROUTES } from './content.js';
+import { CHEMICALS, ORDERS, ROUTES, supplyKit } from './content.js';
 import { emptyStock } from './model.js';
 import {
   activityView, collectionView, contractsView, dealerView, keptView, outfitterView, portView, receiptView, soloView,
@@ -25,13 +25,17 @@ export function startCareerUI(store, params) {
   const settings = { ...store.state.settings };
   const effects = createFeedback(settings);
 
-  function packDefault(previous) {
+  function packDefault(previous, fillFree = false) {
     const stock = emptyStock();
+    const { limit, free } = supplyKit(store.state);
     for (const chemical of Object.keys(CHEMICALS)) {
-      stock[chemical].basic = previous?.[chemical].basic ?? FREE_ISSUE;
+      const selected = previous?.[chemical];
+      let room = limit;
       for (const grade of ['standard', 'premium']) {
-        stock[chemical][grade] = Math.min(previous?.[chemical][grade] ?? 0, store.state.locker[chemical][grade]);
+        stock[chemical][grade] = Math.min(selected?.[grade] ?? 0, store.state.locker[chemical][grade], room);
+        room -= stock[chemical][grade];
       }
+      stock[chemical].basic = Math.min(fillFree ? free : selected?.basic ?? free, free, room);
     }
     return stock;
   }
@@ -200,6 +204,12 @@ export function startCareerUI(store, params) {
       navigate('field');
     }),
     'buy-case': () => dispatch({ type: 'buyCase', capacity: store.state.capacity + 1 }),
+    'buy-kit'(value) {
+      dispatch({ type: 'buyKit', tier: Number(value) }, () => {
+        packed = packDefault(packed, true);
+        lastLoadout = null;
+      });
+    },
     equip(value) {
       const [kind, id] = value.split('/');
       dispatch({ type: 'equip', kind, id, buy: true });
@@ -243,9 +253,10 @@ export function startCareerUI(store, params) {
 
   function changePacking(value, amount) {
     const [chemical, grade] = value.split('/');
-    const limit = grade === 'basic' ? FREE_ISSUE : store.state.locker[chemical][grade];
+    const kit = supplyKit(store.state);
+    const limit = grade === 'basic' ? kit.free : store.state.locker[chemical][grade];
     const next = packed[chemical][grade] + amount;
-    if (next >= 0 && next <= limit && Object.values(packed[chemical]).reduce((sum, n) => sum + n, amount) <= PACK_LIMIT) {
+    if (next >= 0 && next <= limit && Object.values(packed[chemical]).reduce((sum, n) => sum + n, amount) <= kit.limit) {
       packed[chemical][grade] = next;
       render();
     }

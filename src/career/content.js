@@ -41,14 +41,37 @@ export const FAMILIES = [
 
 export const CHEMICALS = { diffuser: 'Diffuser', fazer: 'Fazer' };
 export const GRADES = {
-  basic:    { name: 'Basic',    price: 0, spread: 1,   diffuserBudget: 105, sprayReach: 1.18, sprayBudget: 1450, rollFilm: 0.16 },
-  standard: { name: 'Standard', price: 2, spread: 1.5, diffuserBudget: 125, sprayReach: 1.4,  sprayBudget: 1550, rollFilm: 0.43 },
-  premium:  { name: 'Premium',  price: 4, spread: 2,   diffuserBudget: 160, sprayReach: 1.8,  sprayBudget: 1750, rollFilm: 0.50 },
+  basic: {
+    name: 'Basic', price: 0,
+    spread: 1, diffuserBudget: 105, retention: 1,
+    sprayReach: 1.18, sprayBudget: 1450, rollFilm: 0.16,
+    traits: { diffuser: 'Focused wetting', fazer: 'Focused spray' },
+  },
+  standard: {
+    name: 'Standard', price: 2,
+    spread: 1.65, diffuserBudget: 150, retention: 1.35,
+    sprayReach: 1.65, sprayBudget: 1850, rollFilm: 0.43,
+    traits: { diffuser: 'Wider wetting, slower drying', fazer: 'Wider, longer spray' },
+  },
+  premium: {
+    name: 'Premium', price: 4,
+    spread: 2.1, diffuserBudget: 185, retention: 1.7,
+    sprayReach: 1.95, sprayBudget: 2100, rollFilm: 0.50,
+    traits: { diffuser: 'Widest wetting, slowest drying', fazer: 'Widest, longest spray' },
+  },
 };
 
-export const PACK_LIMIT = 4;
-export const FREE_ISSUE = 2;
+export const SUPPLY_KITS = [
+  { limit: 4, free: 3, price: 0 },
+  { limit: 8, free: 6, price: 12 },
+  { limit: 12, free: 9, price: 32 },
+  { limit: 18, free: 12, price: 65 },
+];
 export const CASE_PRICES = [18, 40, 75, 120, 180];
+
+export function supplyKit({ kitTier = 0 }) {
+  return SUPPLY_KITS[kitTier];
+}
 
 export const BLADES = {
   basic: { name: 'Basic blade', price: 0, wear: 1, drag: 1 },
@@ -100,8 +123,4 @@ export const OBSERVATIONS = {
     clear: ['The internal pattern is especially clear under the work light.', 'The edge held its clarity. You can see right into the stone.'],
     ordinary: ['The grade follows the clarity that’s left after handling.'],
   },
-  outfitter: [
-    'Hold the lamp over the same patch to see how far a grade spreads.',
-    'Extra spread is useful where a fold goes under the lip.',
-  ],
 };

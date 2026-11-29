@@ -3,8 +3,8 @@ import { createSpecimen } from '../specimen.js';
 import { createHarvest } from '../harvest.js';
 import { nodeFor } from '../nodes.js';
 import {
-  BLADES, CASE_PRICES, CHEMICALS, CONDITIONS, CONTRACTS, FAMILIES, FREE_ISSUE, GRADES,
-  NESTS, ORDERS, PACK_LIMIT, ROUTES, STONES, routeSearches,
+  BLADES, CASE_PRICES, CHEMICALS, CONDITIONS, CONTRACTS, FAMILIES, GRADES,
+  NESTS, ORDERS, ROUTES, STONES, SUPPLY_KITS, routeSearches, supplyKit,
 } from './content.js';
 import { eligibleForOrder, gradeOf, offerFor, orderTotal } from './economy.js';
 
@@ -42,7 +42,7 @@ function forecast(state, route) {
 export function createCareer(seed = (Math.random() * 0x100000000) >>> 0) {
   const state = {
     version: CAREER_VERSION, revision: 0, rng: seed >>> 0, serial: 0,
-    wallet: 0, reputation: 0, capacity: 1, soloTrips: 0,
+    wallet: 0, reputation: 0, capacity: 1, kitTier: 0, soloTrips: 0,
     settings: { sound: true, haptics: true },
     gear: { blade: 'basic', stone: 'basic', blades: { basic: 0 }, stones: ['basic'] },
     locker: emptyStock(), offers: {}, pearls: {}, journal: {}, receipts: [],
@@ -111,9 +111,10 @@ function spend(state, amount) {
 
 function transferKit(state, requested = {}) {
   const packed = emptyStock();
+  const { limit, free } = supplyKit(state);
   for (const chemical of Object.keys(CHEMICALS)) {
-    const issue = requested[chemical]?.basic ?? FREE_ISSUE;
-    requireRule(Number.isInteger(issue) && issue >= 0 && issue <= FREE_ISSUE, 'Choose up to two free doses per chemical.');
+    const issue = requested[chemical]?.basic ?? free;
+    requireRule(Number.isInteger(issue) && issue >= 0 && issue <= free, `Choose up to ${free} free doses per chemical.`);
     packed[chemical].basic = issue;
     for (const grade of ['standard', 'premium']) {
       const count = requested[chemical]?.[grade] ?? 0;
@@ -122,8 +123,8 @@ function transferKit(state, requested = {}) {
       packed[chemical][grade] = count;
       state.locker[chemical][grade] -= count;
     }
-    requireRule(Object.values(packed[chemical]).reduce((sum, dose) => sum + dose, 0) <= PACK_LIMIT,
-      'Only four doses of each chemical fit.');
+    requireRule(Object.values(packed[chemical]).reduce((sum, dose) => sum + dose, 0) <= limit,
+      `Only ${limit} doses of each chemical fit in this kit.`);
   }
   return packed;
 }
@@ -404,6 +405,15 @@ const actions = {
     requireRule(price && capacity === state.capacity + 1, 'Only the next case size is available.');
     spend(state, price);
     state.capacity++;
+  },
+
+  buyKit(state, { tier }) {
+    port(state);
+    const nextTier = (state.kitTier ?? 0) + 1;
+    const next = SUPPLY_KITS[nextTier];
+    requireRule(next && tier === nextTier, 'Only the next supply kit is available.');
+    spend(state, next.price);
+    state.kitTier = tier;
   },
 
   equip(state, { kind, id, buy = false }) {

@@ -276,13 +276,15 @@ export function startBench({ store, mode }) {
     if (supplies.hidden) return;
     const grade = drill ?? run.selected[chemical];
     const label = CHEMICALS[chemical];
+    const { name, traits } = GRADES[grade];
+    const trait = `<small>${traits[chemical]}</small>`;
     if (drill || run.kind !== 'solo') {
-      supplies.textContent = `${GRADES[grade].name} ${label} · ${drill ? 'Practice supply' : 'Crew issue'}`;
+      supplies.innerHTML = `<span>${name} ${label} · ${drill ? 'Practice supply' : 'Crew issue'}${trait}</span>`;
       return;
     }
     const counts = run.packed[chemical];
     const options = Object.entries(counts).filter(([id, count]) => count || id === grade);
-    supplies.innerHTML = `<label for="supply-grade">${label}</label><select id="supply-grade" aria-label="${label} grade">
+    supplies.innerHTML = `<div><label for="supply-grade">${label}</label>${trait}</div><select id="supply-grade" aria-label="${label} grade">
       ${options.map(([id, count]) => `<option value="${id}" ${id === grade ? 'selected' : ''}>${GRADES[id].name} · ${count} left</option>`).join('')}
       </select>`;
     supplies.querySelector('select').addEventListener('change', ({ target }) => {
@@ -351,8 +353,8 @@ export function startBench({ store, mode }) {
       specimen.attachments.slice(0, TUNING.attachmentsPerSection).forEach((item) => { item.wetness = 1; });
       specimen.wetnessTime = performance.now();
     }
-    const undercoatPatch = Math.random() < 1 / 3 ? Math.floor(Math.random() * COATING_PATCHES.length) : -1;
-    const pattern = Math.floor(Math.random() * 0x100000000);
+    const undercoatPatch = !drill && Math.random() < 1 / 3 ? Math.floor(Math.random() * COATING_PATCHES.length) : -1;
+    const pattern = drill ? 11805 : Math.floor(Math.random() * 0x100000000);
     harvest = createHarvest(node.seed, replay ?? { undercoatPatch, pattern });
     runId = crypto.randomUUID();
     tool = catchDrill ? 'grip' : 'blade';

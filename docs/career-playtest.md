@@ -24,36 +24,36 @@ node scripts/playtest-career.mjs --story --profiles
 | Mixed dry rescue · account 6, Root Flats, layout 2559894020 | Keep standard diffuser in reserve. The forecast predicts tighter dry edges and the deep-set whorl signals a third section. | Two basic and one standard diffuser doses yield 92 clarity and a pristine small pearl. The matched basic-only run loses clarity. A separate run with a visible nick remains flawed after standard supplies. The receipt tracks used doses apart from retained or sold value. |
 | Ruin then recover · account 4347, Survey Crew | Open the first blister while swollen to repeat the wound. On the next node, accept a minor nick and recover the rest carefully. | The first specimen stays on the bench during collapse and records the wound. The second delivery comes in sound and earns pay. The foreman and journal use the actual recorded outcome. |
 | Tempting late node · account 64, Survey Crew | First four arrivals are broad common, broad common, tight unusual, and broad rare. The rare silhouette is visible before taking it. Use the clock-boundary test to take a node just before the horn and finish it afterward. | A node already accepted can count once after the horn. A new take at the horn is closed. Leaving early with an unfinished node keeps the stated loss of standing. |
-| Six-slot bulk haul · account 11805 with six slots, Root Flats | Review the dry-ground report, take the mixed kit, and use the longer loop. Pack sound or salvageable finds after the free issue runs low. | Six pearls from seven available searches. Gross 61 coins, fare 5, paid doses used 4, net 52 if every pearl is sold at its ordinary offer. |
+| Six-slot bulk haul · account 11805 with six slots, Root Flats | Review the dry-ground report, take the largest supply kit with Basic and Standard doses, and use the longer loop. | Six pearls from seven available searches. The haul is worth 84 coins. The fare and used supplies cost 15 coins, leaving 69 if every pearl sells at its ordinary offer. |
 | Selective order · the same six-slot haul | At the dealer select the two matching flats finds. Compare their base offers with the displayed bonus. Leave a separate kept pearl out of the selection. | The selected items are sold exactly once. Their discoveries remain visible. The unselected pearl stays in the tray after reload. |
 
 ## Changes replayed against the same fixtures
 
 1. **First sale and field choice.** The one-slot run returns as soon as it packs a pearl. The two-slot replay can consider the next candidate with space left. The encounter now shows when passing leaves one uncertain search, and the final candidate gets a distinct pass action with no promise of another find. Empty ground keeps Search and Return in the same place.
 2. **Outfitting and material response.** With the initial basic Fazer radius, the careful seed 11805 run finished at 92 clarity with two outer patches untreated. A reach multiplier of 1.18 gives the same run 96 clarity without allowing instant treatment. Rolling spreads only the Fazer film already on the pearl. The matched touch shift rolls the coated pearl and keeps its dose count. Case and locker balances are explained by logged sales and actual doses. The tighter crease originally left small gaps at some sample spacings. Matching blade contact spacing to the shorter seam made the same fold trace continuously.
-3. **Shift pressure.** A matched Survey solver banking one pristine node earns 7 coins and +3 standing. Taking every workable late arrival earns 42 and +18 in the seeded expert run, including one start with 5 seconds left. The final decision remains visible on the specimen card and during the last harvest. The reviewed crew is now shown first when returning through Another shift, with the terms visible before committing.
+3. **Shift pressure.** A matched Survey solver banking one pristine node earns 7 coins and +3 standing. Taking every workable late arrival earns 42 and +18 in the seeded expert run, including one start with 2 seconds left. The final decision remains visible on the specimen card and during the last harvest. The reviewed crew is now shown first when returning through Another shift, with the terms visible before committing.
 4. **Late-career routes and orders.** Five searches can never fill a six-slot case. The short Flats loop stays at five for smaller cases and offers seven searches with the full case. Replaying the bulk fixture filled six slots. Receipt review separates unclaimed offers, spent supply value, and realized net, so kept finds are still meaningful without counting as cash.
 
 ## Balance sample
 
 The economy harness drives the same incision, wetting, timing, spray, wiping, and case functions as the browser. Its pointer model knows the correct fold locations. Times and yields give comparison bounds for these scripts, not estimates for a human player.
 
-Each row uses 24 matched account seeds. Net subtracts fare and the price of consumed paid doses from realized sales. The odds regression uses 1,500 fixed seeds per route and crew to check both find frequency and conditional family distributions.
+Each row uses 24 matched account seeds. One-slot cases use the starter supply kit, two-slot cases use the 8-dose kit, and six-slot cases use the 18-dose kit. Net subtracts fare and the price of consumed paid doses from realized sales. The odds regression uses 1,500 fixed seeds per route and crew to check both find frequency and conditional family distributions.
 
 | Free-issue route | One-slot mean net | Six-slot mean net | Six-slot mean haul |
 | --- | ---: | ---: | ---: |
-| Local Ground | 15.0 | 26.6 | 2.5 |
-| Root Flats | 10.9 | 47.5 | 5.6 |
-| Deep Folds | 5.4 | 14.8 | 1.8 |
+| Local Ground | 15.6 | 36.1 | 2.5 |
+| Root Flats | 11.5 | 73.3 | 5.6 |
+| Deep Folds | 6.0 | 23.0 | 1.8 |
 
 | Root Flats with two slots | Pristine out of 48 | Mean net | Median clean time | Median flawed time | Losing trips |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Basic only | 14 | 19.6 | 22.5 s | 13.6 s | 0 |
-| Mixed | 20 | 19.3 | 22.5 s | 18.0 s | 0 |
-| Standard-heavy | 31 | 18.3 | 22.7 s | 22.5 s | 0 |
-| Premium-heavy | 36 | 10.8 | 18.6 s | 21.4 s | 3 |
+| Basic only | 42 | 27.3 | 22.6 s | 27.5 s | 0 |
+| Mixed | 42 | 25.5 | 22.6 s | 27.5 s | 0 |
+| Standard-heavy | 48 | 11.9 | 23.4 s | — | 2 |
+| Premium-heavy | 48 | 1.3 | 19.0 s | — | 8 |
 
-The bulk profile keeps more pearls and makes more coin. The Deep Folds trophy profile used a three-slot case and premium kit, passed 12 ordinary opportunities across 24 trips, saw 10 rare nodes, packed 31 pearls, and lost coin on 11 trips. The hired profile reached 15 standing on a Survey shift and reached 36 through Freight using actual model gestures. In the precision profile it brought the jeweler two pristine pearls and earned 28 coins in the 60-second booking. The three profiles make different choices about speed, standing, and keeping a find.
+Basic has the highest average margin in the matched Flats run. Paid doses improved the pristine rate. In the kit upgrade fixture, account 6 fills a two-slot case with two pristine Flats pearls using five Basic diffuser doses and four Basic Fazer doses. The Deep Folds trophy profile used a three-slot case and premium supplies, passed 12 ordinary opportunities across 24 trips, saw 10 rare nodes, packed 31 pearls, and lost coin on 13 trips. The hired profile reached 15 standing on a Survey shift and reached 36 through Freight using actual model gestures. In the precision profile it brought the jeweler two pristine pearls and earned 28 coins in the 60-second booking.
 
 ## One career story
 

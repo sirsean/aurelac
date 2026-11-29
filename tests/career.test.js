@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import {
   applyCareer, createCareer, CareerRuleError, emptyStock, goalProgress, shiftTotals,
 } from '../src/career/model.js';
-import { CASE_PRICES, CONTRACTS, FAMILIES, GRADES, NESTS, ORDERS, ROUTES } from '../src/career/content.js';
+import { CASE_PRICES, CONTRACTS, FAMILIES, GRADES, NESTS, ORDERS, ROUTES, SUPPLY_KITS } from '../src/career/content.js';
 import { eligibleForOrder, offerFor } from '../src/career/economy.js';
 import { CAREER_KEY, migrateCareer, readCareer } from '../src/career/store.js';
 import { saveWorkbench, recordPearl } from '../src/save.js';
 import { beginHarvestGesture, createHarvest, moveHarvestGesture, PEARL_CENTER } from '../src/harvest.js';
-import { createSpecimen } from '../src/specimen.js';
+import { beginGesture, createSpecimen, dryMembrane, moveGesture, peelIsWet } from '../src/specimen.js';
+import { layoutFor, TUNING } from '../src/geometry.js';
 import { bladeDrag, beginSharpening, sharpenBlade, wearBlade } from '../src/blade.js';
 import { harvestWithGestures } from './fixtures/career-harvest.mjs';
 
@@ -159,6 +160,80 @@ test('packing commits stock and fare once, returns unused paid doses and keeps a
   assert.equal(state.receipts[0].used.diffuser.standard, 1);
 });
 
+test('a saved starter kit can be upgraded and supply two careful harvests on one expedition', () => {
+  const storage = new MemoryStorage();
+  const old = createCareer(6);
+  delete old.kitTier;
+  old.wallet = 60;
+  old.capacity = 2;
+  old.soloTrips = 1;
+  old.locker.diffuser.standard = old.locker.fazer.standard = 3;
+  storage.setItem(CAREER_KEY, JSON.stringify(old));
+  let state = readCareer(storage);
+  assert.deepEqual(state, { ...old, kitTier: 0 });
+  const packing = { diffuser: { standard: 3 }, fazer: { standard: 3 } };
+  assert.throws(() => at(state, 'depart', { route: 'flats', packing }), /Only 4 doses/);
+  assert.throws(() => at(state, 'buyKit', { tier: 2 }), CareerRuleError);
+  assert.throws(() => at({ ...state, wallet: 0 }, 'buyKit', { tier: 1 }), /more coins/);
+  state = at(state, 'buyKit', { tier: 1 });
+  assert.equal(state.wallet, old.wallet - SUPPLY_KITS[1].price);
+  assert.equal(state.capacity, old.capacity);
+  assert.throws(() => at(state, 'buyKit', { tier: 1 }), CareerRuleError);
+  assert.throws(() => at(state, 'depart', { route: 'flats', packing }), /Only 8 doses/);
+  packing.diffuser.standard = packing.fazer.standard = 2;
+  state = at(state, 'depart', { route: 'flats', packing });
+  assert.deepEqual(state.activity.packed.diffuser, { basic: 6, standard: 2, premium: 0 });
+  assert.throws(() => at(state, 'buyKit', { tier: 2 }), CareerRuleError);
+  const outcomes = [];
+  while (state.activity.remaining && state.activity.cargo.length < 2) {
+    state = at(state, 'search');
+    if (!state.activity.candidate) continue;
+    const result = harvestWithGestures(take(state), { depth: 3 });
+    outcomes.push(result.appraisal.outcome);
+    state = result.state;
+  }
+  assert.deepEqual(outcomes, ['Pristine', 'Pristine']);
+  assert.equal(state.activity.used.diffuser.basic, 5);
+  state = at(state, 'leave');
+  assert.equal(state.locker.diffuser.standard, 3);
+  assert.equal(state.locker.fazer.standard, 3);
+  assert.equal(state.receipts.at(-1).finds.length, 2);
+  assert.equal(at(at(state, 'buyKit', { tier: 2 }), 'depart', { route: 'local' }).activity.packed.fazer.basic, 9);
+});
+
+test('matched contacts show a longer wet peel window and broader Fazer treatment with Standard', () => {
+  function wetnessAfterDelay(grade) {
+    const specimen = createSpecimen({ seed: 107, layoutSeed: 11805, presentation: 'tight', condition: 'dry' });
+    specimen.cut.fill(true);
+    const { seam, anchors } = layoutFor(specimen);
+    const start = Math.round(anchors[0].seamT * TUNING.seamSegments);
+    const end = Math.round(anchors[anchors[0].end - 1].seamT * TUNING.seamSegments);
+    const sweep = seam.slice(end - 4, start + 5).reverse();
+    const application = { grade, remaining: grade.diffuserBudget, take: () => true };
+    const gesture = beginGesture(specimen, 'diffuser', sweep[0], 0, undefined, application);
+    let time = 0;
+    for (const point of [...sweep.slice(1), ...sweep.slice(0, -1).reverse()]) {
+      moveGesture(specimen, gesture, point, time += 13);
+    }
+    assert.ok(peelIsWet(specimen));
+    dryMembrane(specimen, time + 5500);
+    return peelIsWet(specimen);
+  }
+  assert.equal(wetnessAfterDelay(GRADES.basic), false);
+  assert.equal(wetnessAfterDelay(GRADES.standard), true);
+
+  function treatedPatches(grade) {
+    const harvest = createHarvest();
+    harvest.stage = 'pearl';
+    const application = { grade, remaining: grade.sprayBudget, take: () => true };
+    const gesture = beginHarvestGesture(harvest, 'fazer', PEARL_CENTER, {}, 0, application);
+    for (let time = 50; time <= 1050; time += 50) moveHarvestGesture(harvest, gesture, PEARL_CENTER, time);
+    return harvest.pearl.coating.filter(({ treatment }) => treatment === 1).length;
+  }
+  assert.equal(treatedPatches(GRADES.basic), 6);
+  assert.equal(treatedPatches(GRADES.standard), 11);
+});
+
 test('supply grade and condition make different material contact and preserve a free recovery path', () => {
   const state = take(firstTrip());
   const basic = harvestWithGestures(state, { depth: 2 });
@@ -170,7 +245,7 @@ test('supply grade and condition make different material contact and preserve a 
   assert.equal(salvage.appraisal.outcome, 'Flawed');
   assert.ok(salvage.state.pearls[state.activity.working.encounter.id].offer > 0);
   assert.equal(salvage.state.activity.used.diffuser.basic, 0);
-  assert.equal(at(at(basic.state, 'leave'), 'depart', { route: 'local' }).activity.packed.fazer.basic, 2);
+  assert.equal(at(at(basic.state, 'leave'), 'depart', { route: 'local' }).activity.packed.fazer.basic, SUPPLY_KITS[0].free);
 });
 
 test('durable tools change base drag, wear and sharpening in the real bench functions', () => {
