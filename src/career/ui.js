@@ -2,6 +2,7 @@ import { createFeedback } from '../feedback.js';
 import { nodeFor } from '../nodes.js';
 import { drawRecordedPearl, loadPearlIllustration } from '../pearl-render.js';
 import { CHEMICALS, ORDERS, ROUTES, supplyKit } from './content.js';
+import { vacantOrderSlots } from './economy.js';
 import { emptyStock } from './model.js';
 import {
   activityView, collectionView, contractsView, dealerView, keptView, outfitterView, portView, receiptView, soloView,
@@ -18,7 +19,7 @@ export function startCareerUI(store, params) {
   let view = params.get('view') ?? 'port';
   let inspected = params.get('find');
   let packed = packDefault(initialReceipt?.route === route ? initialReceipt.packing : undefined);
-  let selected = new Set();
+  const selected = new Map();
   let warning = '';
   let turn = new Map();
   let horn = null;
@@ -76,7 +77,7 @@ export function startCareerUI(store, params) {
     if (receiptId) params.set('receipt', receiptId);
     else params.delete('receipt');
     history.replaceState(null, '', `?${params}`);
-    if (view === 'dealer' && !store.state.order && !store.state.activity && !store.state.legacy && !store.problem) {
+    if (view === 'dealer' && !store.state.activity && !store.state.legacy && !store.problem && vacantOrderSlots(store.state).length) {
       dispatch({ type: 'openOrder' });
     }
     render();
@@ -156,6 +157,10 @@ export function startCareerUI(store, params) {
     if (!run.working && !store.problem) dispatch({ type: 'tick' }, () => navigate('receipt'));
   }
 
+  function unselectPearl(id) {
+    for (const choices of selected.values()) choices.delete(id);
+  }
+
   const handle = {
     view: (id) => navigate(id),
     practice: () => goToBench('practice'),
@@ -181,7 +186,7 @@ export function startCareerUI(store, params) {
         navigate('field');
       });
     },
-    search: () => dispatch({ type: 'search' }),
+    search: (cell) => dispatch({ type: 'search', cell: Number(cell) }, () => effects.play('scan')),
     pass: (id) => dispatch({ type: 'pass', id }),
     take: (id) => dispatch({ type: 'take', id }, () => goToBench('career')),
     resume: () => goToBench('career'),
@@ -218,9 +223,9 @@ export function startCareerUI(store, params) {
       const [chemical, grade] = value.split('/');
       dispatch({ type: 'buyDose', chemical, grade });
     },
-    keep: (id) => dispatch({ type: 'keep', id }, () => selected.delete(id)),
+    keep: (id) => dispatch({ type: 'keep', id }, () => unselectPearl(id)),
     sell: (id) => dispatch({ type: 'sell', id }, () => {
-      selected.delete(id);
+      unselectPearl(id);
       effects.play('sale');
       if (view === 'pearl') navigate('collection');
     }),
@@ -229,12 +234,25 @@ export function startCareerUI(store, params) {
       drawPearls();
     },
     'fill-order'(id) {
-      dispatch({ type: 'fillOrder', id, items: [...selected] }, () => {
-        selected = new Set();
+      const items = [...(selected.get(id) ?? [])];
+      dispatch({ type: 'fillOrder', id, items }, () => {
+        selected.delete(id);
+        for (const item of items) unselectPearl(item);
         effects.play('sale');
       });
     },
-    'decline-order': (id) => dispatch({ type: 'declineOrder', id }, () => { selected = new Set(); }),
+    'decline-order': (id) => dispatch({ type: 'declineOrder', id }, () => selected.delete(id)),
+    'pin-order': (orderId) => dispatch({ type: 'pin', goal: 'order', orderId }),
+    'hunt-order'(orderId) {
+      const order = store.state.orders.find(({ id }) => id === orderId);
+      const terms = ORDERS[order?.template];
+      if (!terms) return;
+      dispatch({ type: 'pin', goal: 'order', orderId }, () => {
+        route = terms.grounds ?? terms.route;
+        packed = packDefault();
+        navigate('solo');
+      });
+    },
     pin: (goal) => dispatch({ type: 'pin', goal }),
     repeat(id) {
       const receipt = receiptById(id);
@@ -279,13 +297,16 @@ export function startCareerUI(store, params) {
     handle[action](button.dataset.value);
   });
   root.addEventListener('change', (event) => {
-    const item = event.target.dataset.orderItem;
-    const order = ORDERS[store.state.order?.template];
+    const { orderItem: item, orderId } = event.target.dataset;
+    const order = ORDERS[store.state.orders.find(({ id }) => id === orderId)?.template];
     if (!item || !order) return;
-    if (event.target.checked && selected.size < order.count) selected.add(item);
-    else selected.delete(item);
+    const choices = selected.get(orderId) ?? new Set();
+    if (event.target.checked && choices.size < order.count) choices.add(item);
+    else choices.delete(item);
+    selected.set(orderId, choices);
     render();
-    [...root.querySelectorAll('[data-order-item]')].find((element) => element.dataset.orderItem === item)?.focus();
+    [...root.querySelectorAll('[data-order-item]')].find((element) =>
+      element.dataset.orderItem === item && element.dataset.orderId === orderId)?.focus();
   });
   store.subscribe(() => {
     const active = store.state.activity?.id;
@@ -298,7 +319,7 @@ export function startCareerUI(store, params) {
   setInterval(tick, 250);
   document.addEventListener('visibilitychange', tick);
   tick();
-  if (!store.state.activity && view === 'dealer' && !store.state.order && !store.problem && !store.state.legacy) {
+  if (!store.state.activity && view === 'dealer' && !store.problem && !store.state.legacy && vacantOrderSlots(store.state).length) {
     dispatch({ type: 'openOrder' });
   } else render();
 }

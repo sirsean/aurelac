@@ -2,6 +2,7 @@ import { gradient, oval, stroke } from './canvas.js';
 import { mix, randomFrom } from './geometry.js';
 import { COATING_PATCHES } from './harvest.js';
 import { loadIllustration } from './illustrations.js';
+import { PEARL_KINDS } from './career/pearls.js';
 
 let inclusions;
 
@@ -44,8 +45,8 @@ const goop = new Path2D('M-1 .1C-1.1-.36-.66-.4-.59-.75C-.33-1.16.17-.79.4-.91C.
 const chip = new Path2D('M23-1 36-8 35 9 29 8Z');
 const fracture = new Path2D('M23-1 19 3 15 1M23-1 29 8 34 9');
 
-export function pearlColorName(pearl) {
-  return styles[pearl.color].name;
+export function pearlColorName(pearl, appraisal) {
+  return PEARL_KINDS[appraisal?.kind ?? pearl.kind]?.name ?? (styles[pearl.color] ?? styles.honey).name;
 }
 
 function drawFaces(ctx, style, rotation, light) {
@@ -134,11 +135,15 @@ function drawCoating(ctx, coating, stripped) {
   }
 }
 
-function drawCrystal(ctx, position, { color, pattern, rotation, scale, light, coating, scars = [], chipAngle, failure }) {
+function drawCrystal(ctx, position, { color, kind, pattern, rotation, scale, light, coating, scars = [], chipAngle, failure }) {
   const melt = failure?.melt ?? 0;
   const stripped = failure?.stripped ?? 0;
   if (scale <= 0.02 || melt >= 1) return;
-  const style = styles[color];
+  const variant = PEARL_KINDS[kind];
+  const base = styles[variant?.form ?? color] ?? styles.honey;
+  const palette = variant?.colors;
+  const style = palette ? { ...base, shell: palette, core: [palette[0], palette[2], `${palette[1]}00`],
+    ink: palette[3], flash: palette[0] } : base;
   const { x, y } = position;
   oval(ctx, x + 3 * scale, y + (11 + 10 * melt) * scale,
     (32 - 14 * melt) * scale, (24 - 17 * melt) * scale, '#211c2866', -0.16);
@@ -204,7 +209,7 @@ function drawCrystal(ctx, position, { color, pattern, rotation, scale, light, co
 export function drawPearl(ctx, harvest, position, scale = 1, failure) {
   const { pattern, rotation, coating } = harvest.pearl;
   drawCrystal(ctx, position, {
-    color: harvest.intrinsic.color, pattern, rotation, coating,
+    color: harvest.intrinsic.color, kind: harvest.intrinsic.kind, pattern, rotation, coating,
     scale: scale * harvest.pearl.scale, light: harvest.light, scars: harvest.damage.scars, failure,
   });
 }
@@ -218,6 +223,7 @@ export function drawRecordedPearl(canvas, pearl, appraisal, enlarged = false) {
   drawCrystal(ctx, { x: width / 2, y: height / 2 - 4 }, {
     ...appraisal.surface,
     color: pearl.color,
+    kind: appraisal.kind ?? pearl.kind,
     pattern: appraisal.pattern ?? 0,
     rotation: appraisal.surface?.rotation ?? 0,
     scale: (appraisal.diameter / 25) * (enlarged ? 1.56 : 1),

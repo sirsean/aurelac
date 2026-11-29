@@ -1,10 +1,13 @@
 import { nodeFor, nodeCode } from '../nodes.js';
 import { pearlColorName } from '../pearl-render.js';
-import { gradeOf, depthOf, eligibleForOrder, orderTotal } from './economy.js';
+import { gradeOf, depthOf, eligibleForOrder, orderReward, GEAR, ownsGear } from './economy.js';
 import { goalProgress, shiftTotals } from './model.js';
 import { escape as e, button } from './dom.js';
+import { huntNote, huntTarget, routeChart, surveyGrid } from './hunt-view.js';
+import { PEARL_KINDS, pearlClue, pearlKindName } from './pearls.js';
+import { cellName, cellWear, visibleCandidates } from './survey.js';
 import {
-  BLADES, STONES, CASE_PRICES, CHEMICALS, CONDITIONS, CONTRACTS, GRADES, NESTS,
+  CASE_PRICES, CHEMICALS, CONDITIONS, CONTRACTS, GRADES, NESTS,
   OBSERVATIONS, ORDERS, ROUTES, SUPPLY_KITS, routeSearches, supplyKit,
 } from './content.js';
 
@@ -21,6 +24,7 @@ const actions = (html) => `<div class="career-actions">${html}</div>`;
 const stat = (label, value) => `<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`;
 const back = (label = 'Port', view = 'port') => button(label, 'view', { value: view });
 const ticker = (id) => `<output data-shift-clock="${e(id)}" aria-label="Time remaining"></output>`;
+const pearlName = (pearl) => pearlColorName(nodeFor(pearl.seed).pearl, pearl.appraisal);
 
 function heading(title, eyebrow = 'Bakhroma Green', nav = back(), inscription) {
   const label = `<h1>${e(title)}</h1>`;
@@ -77,6 +81,11 @@ export function soloView(state, routeId, packing, reviewed) {
   const report = state.offers[routeId];
   const condition = CONDITIONS[report.condition];
   const { limit, free } = supplyKit(state);
+  const locked = state.reputation < route.required;
+  const cells = route.grid ** 2;
+  const fresh = Array.from({ length: cells }, (_, index) => cellWear(state, routeId, index)).filter((wear) => wear === 0).length;
+  const localKinds = route.pearls.map((pool) =>
+    pearlKindName(Object.keys(pool).sort((a, b) => pool[b] - pool[a])[0])).join(' · ');
   const grids = Object.entries(CHEMICALS).map(([chemical, label]) => {
     const packed = packing[chemical];
     const total = Object.values(packed).reduce((sum, n) => sum + n, 0);
@@ -94,22 +103,24 @@ export function soloView(state, routeId, packing, reviewed) {
       }).join('')}</fieldset>`;
   }).join('');
   return `${heading('Solo expedition', 'Passage desk')}
-    <div class="route-options" role="group" aria-label="Choose destination">
-      ${Object.entries(ROUTES).map(([id, item]) => `<button type="button" class="route-option" data-act="route" data-value="${id}" aria-pressed="${id === routeId}">
-        ${routeImage(item)}<span><strong>${e(item.name)}</strong><small>${coin(item.fare)} · ${routeSearches(item, state.capacity)} searches</small></span></button>`).join('')}
-    </div>
+    ${routeChart(state, routeId)}
     <div class="career-columns"><section class="career-card">
       <p class="eyebrow">${e(visits(state, routeId))}</p><h2>${e(route.name)}</h2>
       <p>${e(route.description)} ${route.bulkSearches ? 'A six-slot case qualifies for the longer survey loop.' : ''}</p>
+      ${huntNote(state, route)}
       <dl class="career-stats">${stat('Ground report', condition.name)}${stat('Case capacity', `${state.capacity} ${state.capacity === 1 ? 'slot' : 'slots'}`)}
-      ${stat('Fare', coin(route.fare))}${stat('After fare', state.wallet >= route.fare ? coin(state.wallet - route.fare) : 'Insufficient coins')}</dl>
+      ${stat('Fare', coin(route.fare))}${stat('Searches', routeSearches(route, state.capacity))}
+      ${stat('Fresh cells', `${fresh} of ${cells}`)}
+      ${stat('Characteristic pearls', localKinds)}
+      ${locked ? stat('Access', `${route.required} standing required`)
+        : stat('After fare', state.wallet >= route.fare ? coin(state.wallet - route.fare) : 'Insufficient coins')}</dl>
       <p class="desk-observation">${e(OBSERVATIONS.passage[report.condition][report.remark])} ${e(condition.description)}</p>
       ${reviewed ? tripReview(state, reviewed, false) : ''}
     </section>${shelf('Pack supplies', grids + '<p class="career-inline-note">Unused paid doses return to your locker. Free issues expire when you get back.</p>'
       + (reviewed ? actions(button('Outfitter', 'outfit-trip', { value: reviewed.id }))
         : SUPPLY_KITS[(state.kitTier ?? 0) + 1] ? actions(button('Upgrade supply kit', 'view', { value: 'outfitter' })) : ''))}</div>
     <div class="loadout-dock"><div><strong>${e(route.name)}</strong><small>${coin(route.fare)} fare · ${state.capacity} ${state.capacity === 1 ? 'slot' : 'slots'}</small></div>
-      ${button('Depart', 'depart', { primary: true, disabled: state.wallet < route.fare })}</div>`;
+      ${button('Depart', 'depart', { primary: true, disabled: locked || state.wallet < route.fare })}</div>`;
 }
 
 function encounterPlate(node, ground, routeArt) {
@@ -132,34 +143,49 @@ export function activityView(state) {
   const route = crew ? null : ROUTES[run.route];
   const title = crew ? run.terms.name : route.name;
   const taken = run.working?.encounter;
-  const node = run.candidate;
+  const candidates = visibleCandidates(run);
   const stop = button(crew ? 'End shift' : 'Return to port', 'leave');
   const total = crew ? shiftTotals(run.terms, run.results) : null;
   const stats = crew
     ? `<div><dt>Time remaining</dt><dd>${ticker(run.id)}</dd></div>${stat('Delivered', total.accepted)}${stat('Ruined', total.ruined)}`
     : stat('Searches left', run.remaining) + stat('Case', `${run.cargo.length} / ${state.capacity}`)
       + stat('Ground', CONDITIONS[run.condition].name);
-  const search = button('Search ground', 'search', { primary: true });
   let content;
   if (taken) {
     content = `<section class="career-card"><h2>Specimen on the bench</h2>
       <p>${e(NESTS[taken.presentation].name)} · ${e(NESTS[taken.presentation].clue)}</p>
       ${actions(button('Resume harvest', 'resume', { primary: true }) + button('Discard specimen', 'discard', { value: taken.id }) + stop)}</section>`;
-  } else if (node) {
-    const nest = NESTS[node.presentation];
-    content = `<section class="encounter-card career-card">${encounterPlate(node, route?.ground ?? '#807b68', route)}
-      <div class="encounter-description"><p class="eyebrow">${crew ? 'On the pad' : 'Nest located'}</p><h2>${e(nest.name)}</h2>
-      <p>${e(nest.clue)}</p>${!crew && run.remaining === 0 ? '<p class="career-inline-note">Last search. You can still harvest this specimen.</p>'
-        : !crew && run.remaining === 1 ? '<p class="career-inline-note">Passing leaves one search. The next patch could be empty.</p>' : ''}
-      ${actions(button(crew ? 'Take node' : 'Harvest', 'take', { value: node.id, primary: true }) +
-        (!crew ? button(run.remaining ? 'Keep looking' : 'Pass specimen', 'pass', { value: node.id }) : '') + stop)}</div></section>`;
+  } else if (candidates.length) {
+    const target = huntTarget(state);
+    const targetSignal = PEARL_KINDS[target?.kind]?.signal;
+    const scan = Number.isInteger(run.lastCell) ? cellName(run.terms.grid ?? route.grid, run.lastCell) : '';
+    const cards = candidates.map((node) => {
+      const nest = NESTS[node.presentation];
+      const echo = pearlClue(node);
+      const targetEcho = targetSignal && PEARL_KINDS[node.intrinsic?.kind]?.signal === targetSignal;
+      return `<section class="encounter-card career-card">${encounterPlate(node, route?.ground ?? '#807b68', route)}
+        <div class="encounter-description">${crew ? '<p class="eyebrow">On the pad</p>' : ''}<h2>${e(nest.name)}</h2>
+        ${!crew && echo ? `<p class="echo-readout"><strong>${e(echo)}</strong>${targetEcho ? ' · Matches order echo' : ''}</p>` : ''}
+        <p>${e(nest.clue)}</p>
+        ${actions(button(crew ? 'Take node' : 'Harvest', 'take', { value: node.id, primary: true }) + (crew ? stop : ''))}</div></section>`;
+    }).join('');
+    content = crew ? cards : `<div class="survey-result">
+      ${scan ? `<p class="eyebrow">Cell ${scan} · ${candidates.length === 1 ? 'One echo' : `${candidates.length} echoes`}</p>` : ''}
+      ${candidates.length > 1 ? '<p>Choose one nest from this scan.</p>' : ''}
+      <div class="survey-encounters" ${candidates.length > 1 ? 'data-multiple' : ''}>${cards}</div>
+      ${run.remaining === 0 ? '<p class="career-inline-note">Last search. You can still harvest a specimen.</p>'
+        : run.remaining === 1 ? '<p class="career-inline-note">Passing leaves one search. The next cell could be empty.</p>' : ''}
+      ${actions(button(run.remaining ? 'Keep looking' : 'Pass this scan', 'pass', { value: candidates[0].id }) + stop)}</div>`;
   } else if (!crew) {
     const full = run.cargo.length >= state.capacity;
     const done = full || run.remaining === 0;
-    content = `<section class="field-stop career-card">${routeImage(route)}
-      <div><h2>${full ? 'Case full' : done ? 'Range spent' : run.observation ? 'Empty ground' : 'Survey the ground'}</h2>
-      <p>${e(full ? 'Your packed pearls are ready to take back to the dealer.' : done ? 'Return with what you have.' : run.observation ?? route.description)}</p>
-      ${actions(done ? button('Return to port', 'leave', { primary: true }) : search + stop)}</div></section>`;
+    content = done ? `<section class="field-stop career-card">${routeImage(route)}
+      <div><h2>${full ? 'Case full' : 'Range spent'}</h2>
+      <p>${full ? 'Your packed pearls are ready to take back to the dealer.' : 'Return with what you have.'}</p>
+      ${actions(button('Return to port', 'leave', { primary: true }))}</div></section>`
+      : `<section class="career-card survey-panel"><h2>Survey the ground</h2>
+        ${run.observation ? `<p role="status">${e(run.observation)}</p>` : ''}${huntNote(state, route)}
+        ${surveyGrid(state, run, route)}${actions(stop)}</section>`;
   }
   return `${heading(title, crew ? 'Hired shift' : 'In the field', '')}
     <dl class="career-stats activity-stats">${stats}</dl>
@@ -183,7 +209,8 @@ export function dealerRemark(pearl, surface = pearl.appraisal.surface) {
 
 function pearlFacts(pearl) {
   const { appraisal } = pearl;
-  return stat('Size', `${appraisal.size ?? 'Unknown'} · ${appraisal.diameter ?? '—'} mm`)
+  const kind = PEARL_KINDS[appraisal.kind];
+  return (kind ? stat('Rarity', kind.rarity) : '') + stat('Size', `${appraisal.size ?? 'Unknown'} · ${appraisal.diameter ?? '—'} mm`)
     + stat('Amber', `${tone(depthOf(appraisal))} · ${appraisal.amberDepth ?? '—'}`)
     + stat('Clarity', `${appraisal.clarity ?? '—'} / 100`)
     + stat('Condition', tone(gradeOf(appraisal)));
@@ -193,40 +220,60 @@ function pearlCard(pearl, options) {
   return `<article class="career-card dealer-pearl">
     <canvas width="272" height="240" data-pearl="${e(pearl.id)}" data-enlarged aria-hidden="true"></canvas>
     <div><p class="eyebrow">${e(pearl.route ? ROUTES[pearl.route].name : 'Earlier collection')}</p>
-    <h2>${e(pearlColorName(nodeFor(pearl.seed).pearl))}</h2>
+    <h2>${e(pearlName(pearl))}</h2>
     <dl class="career-stats">${pearlFacts(pearl)}</dl>
     <p>${e(dealerRemark(pearl))}</p>
     ${actions(button('Turn under light', 'turn', { value: pearl.id }) + options)}</div></article>`;
 }
 
+function rewardText(reward) {
+  if (reward.standing !== undefined) return `${reward.standing} standing`;
+  return reward.gearName ?? coin(reward.coins);
+}
+
+function orderCard(state, order, pearls, chosen) {
+  const terms = ORDERS[order.template];
+  const eligible = pearls.filter((pearl) => eligibleForOrder(pearl, order));
+  const selected = eligible.filter(({ id }) => chosen?.has(id));
+  const reward = orderReward(state, order, selected);
+  const target = PEARL_KINDS[terms.kind];
+  const grounds = terms.grounds ?? terms.route;
+  const matches = selected.length === terms.count;
+  const pinned = state.goal?.type === 'order' && state.goal.order.id === order.id;
+  const requirement = terms.description ?? `${terms.count === 1 ? 'One' : terms.count} ${target.name} ·
+    ${terms.condition === 'sound' ? 'sound or pristine' : 'pristine'}.`;
+  const pay = terms.premium ? `Dealer offer + ${Math.round(terms.premium * 100)}%` : rewardText(reward);
+  return `<section class="career-card dealer-order" data-order="${e(order.id)}">
+    <p class="eyebrow">${e(terms.dealer)}</p><h2>${e(terms.name)}</h2>
+    <p>${e(requirement)}</p>
+    <p class="order-reward">${e(pay)}</p>
+    ${target ? `<p class="career-inline-note">${e(target.rarity)} · ${e(target.signal)}</p>` : ''}
+    ${eligible.length ? `<fieldset class="order-choices"><legend>Choose pearls · ${selected.length}/${terms.count}</legend>
+      ${eligible.map((pearl) => `<label>
+        <input type="checkbox" data-order-id="${e(order.id)}" data-order-item="${e(pearl.id)}" ${chosen?.has(pearl.id) ? 'checked' : ''}>
+        <span>${e(pearlName(pearl))} · ${e(pearl.appraisal.diameter ?? '—')} mm · ${coin(pearl.offer)}${pearl.status === 'kept' ? ' · Kept pearl' : ''}</span>
+      </label>`).join('')}</fieldset>` : '<p class="career-inline-note">No owned pearls match yet.</p>'}
+    ${actions(button(matches ? `Fulfill for ${rewardText(reward)}` : 'Fulfill order', 'fill-order',
+      { value: order.id, primary: true, disabled: !matches })
+      + button(pinned ? 'Pinned' : 'Pin order', 'pin-order', { value: order.id, disabled: pinned })
+      + (grounds ? button(`Hunt ${ROUTES[grounds].name}`, 'hunt-order', { value: order.id }) : '')
+      + button('Decline order', 'decline-order', { value: order.id }))}
+  </section>`;
+}
+
 export function dealerView(state, chosen, receipt) {
   const pearls = Object.values(state.pearls).filter(({ status }) => status === 'dealer' || status === 'kept');
-  const order = state.order;
-  let commission = '';
-  let matchesOrder = false;
-  if (order) {
-    const terms = ORDERS[order.template];
-    const eligible = pearls.filter((pearl) => eligibleForOrder(pearl, order));
-    matchesOrder = eligible.length > 0;
-    const selected = eligible.filter(({ id }) => chosen.has(id));
-    const { base, bonus } = orderTotal(selected, order);
-    commission = `<section class="career-card dealer-order"><p class="eyebrow">Posted order</p><h2>${e(terms.name)}</h2>
-      <p>${e(terms.description)} Dealer bonus ${Math.round(100 * terms.premium)}%.</p>
-      ${eligible.length ? `<fieldset class="order-choices"><legend>Choose the pearls to deliver</legend>${eligible.map((pearl) => `<label>
-        <input type="checkbox" data-order-item="${e(pearl.id)}" ${chosen.has(pearl.id) ? 'checked' : ''}>
-        <span>${e(pearlColorName(nodeFor(pearl.seed).pearl))} · ${pearl.appraisal.diameter} mm · ${coin(pearl.offer)}${pearl.status === 'kept' ? ' · Kept pearl' : ''}</span>
-        </label>`).join('')}</fieldset><p>Selected offer ${coin(base)} + ${coin(bonus)} bonus</p>`
-        : '<p class="career-inline-note">No owned pearls match yet.</p>'}
-      ${actions(button(selected.length === terms.count ? `Fulfill for ${coin(base + bonus)}` : 'Fulfill order', 'fill-order', { value: order.id, primary: true, disabled: selected.length !== terms.count })
-      + button('Decline order', 'decline-order', { value: order.id }) + button('Pin order', 'pin', { value: 'order' }))}</section>`;
-  }
+  const orders = `<section class="order-board" aria-label="Posted orders"><h2>Posted orders</h2>
+    <div class="career-columns">${state.orders.map((order) => orderCard(state, order, pearls, chosen.get(order.id))).join('')}</div></section>`;
   const offers = pearls.length ? pearls.map((pearl) => pearlCard(pearl,
       (pearl.status === 'dealer' ? button('Keep in collection', 'keep', { value: pearl.id }) : '')
       + button(`Sell for ${coin(pearl.offer)}`, 'sell', { value: pearl.id, primary: true }))).join('')
-    : '<p class="career-inline-note">Your offers appear here when you return with pearls.</p>';
+    : '<p class="career-inline-note">Ordinary offers appear when you return with pearls.</p>';
+  const completed = state.lastOrder;
   return `${heading('Dealer', 'Appraisal counter', back(), 'Dealer')}
     ${receipt ? actions(button('Trip receipt', 'open-receipt', { value: receipt.id })) : ''}
-    ${matchesOrder || !pearls.length ? commission + offers : offers + commission}`;
+    ${completed ? `<p class="order-settlement" role="status">${e(ORDERS[completed.template].name)} fulfilled · ${e(rewardText(completed))}</p>` : ''}
+    ${receipt && pearls.some(({ status }) => status === 'dealer') ? offers + orders : orders + offers}`;
 }
 
 function gradeComparison() {
@@ -251,13 +298,14 @@ export function outfitterView(state, reviewed) {
   const kit = supplyKit(state);
   const nextTier = (state.kitTier ?? 0) + 1;
   const nextKit = SUPPLY_KITS[nextTier];
-  const gear = [['blade', BLADES], ['stone', STONES]].map(([kind, items]) => shelf(kind === 'blade' ? 'Blades' : 'Stones',
-    Object.entries(items).map(([id, item]) => {
+  const toolHeadings = { scanner: 'Survey tools', blade: 'Blades', stone: 'Stones' };
+  const gear = ['scanner', 'blade', 'stone'].map((kind) => shelf(toolHeadings[kind],
+    Object.entries(GEAR[kind]).map(([id, item]) => {
       const equipped = state.gear[kind] === id;
-      const owned = kind === 'blade' ? Object.hasOwn(state.gear.blades, id) : state.gear.stones.includes(id);
-      const trait = kind === 'blade'
+      const owned = ownsGear(state, kind, id);
+      const trait = item.detail ?? (kind === 'blade'
         ? `${100 - Math.round(item.wear * 100)}% less wear and drag${owned ? ` · ${Math.round(state.gear.blades[id] * 100)}% worn` : ''}`
-        : id === 'basic' ? 'Ordinary sharpening' : 'Restores 1.5× as much edge';
+        : id === 'basic' ? 'Ordinary sharpening' : 'Restores 1.5× as much edge');
       return `<div class="stock-row"><span><strong>${item.name}</strong><small>${trait.replace('0% less wear and drag', 'Ordinary edge')}</small></span>
         ${button(equipped ? 'Equipped' : owned ? 'Equip' : `Buy · ${coin(item.price)}`, 'equip',
         { value: `${kind}/${id}`, disabled: equipped || !owned && state.wallet < item.price })}</div>`;
@@ -404,12 +452,14 @@ export function collectionView(state, journalRoute, findId, receipt) {
     }
   }
   if (!journalRoute) {
-    return `${heading('Specimen tray', 'Collection')}${actions(button('Field journal', 'view', { value: 'journal' }))}
+    const distinct = new Set(Object.values(state.journal).map((find) => find.appraisal?.kind).filter(Boolean));
+    return `${heading('Specimen tray', 'Collection')}<p>${distinct.size} of ${Object.keys(PEARL_KINDS).length} pearl kinds recorded in the field journal.</p>
+    ${actions(button('Field journal', 'view', { value: 'journal' }))}
     ${!owned.length ? '<p>No retained pearls yet. Keep one at the dealer to fill a tray slot.</p>' : ''}
     <ul class="career-pearl-list">${owned.map((pearl) => `<li>
       <button type="button" class="pearl-slot" data-act="inspect-pearl" data-value="${e(pearl.id)}">
         <span class="pearl-well"><canvas width="180" height="180" data-pearl="${e(pearl.id)}" aria-hidden="true"></canvas></span>
-        <span class="pearl-slot-label"><strong>${e(pearlColorName(nodeFor(pearl.seed).pearl))}</strong>
+        <span class="pearl-slot-label"><strong>${e(pearlName(pearl))}</strong>
         <span>${pearl.appraisal.diameter ?? '—'} mm · ${e(tone(gradeOf(pearl.appraisal)))}</span></span></button></li>`).join('')}</ul>`;
   }
   const finds = Object.values(state.journal);
@@ -438,7 +488,7 @@ export function collectionView(state, journalRoute, findId, receipt) {
 function findLink(find) {
   const nest = NESTS[find.presentation];
   return `<li><button type="button" data-act="find" data-value="${e(find.id)}">
-    <img src="/art/husk-${nodeFor(find.seed).shell.art}.webp" alt=""><span>${e(nest.name)}<small>${e(find.disposition ? tone(find.disposition) : tone(find.outcome))}</small></span></button></li>`;
+    <img src="/art/husk-${nodeFor(find.seed).shell.art}.webp" alt=""><span>${e(nest.name)}<small>${find.appraisal?.kind ? `${e(pearlKindName(find.appraisal.kind))} · ` : ''}${e(find.disposition ? tone(find.disposition) : tone(find.outcome))}</small></span></button></li>`;
 }
 
 export function keptView(pearl) {

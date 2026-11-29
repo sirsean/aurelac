@@ -65,3 +65,9 @@ A Chromium touch run also took the fresh account through a 23-coin sale, the sec
 ## Human observations still to collect
 
 Use a physical phone with the tool captions available for the first trip and hidden for a repeat on the same fold. Ask what each player expected before passing a node, spending a paid dose, or taking the late arrival. At the receipt, record whether they voluntarily begin another trip, which action they choose, and their reason. The scripted decisions and balance figures above provide seeds and expected ledger changes for those sessions.
+
+## Targeted hunting and survey rotation
+
+The new hunt fixtures use Root Flats seed 36 for a Channel opal and its Twin-coil reward, Local Ground seed 2 for the Rustseed standing reward, and Blackridge seed 11 for the Eclipse heart bounty. Reopening a three-echo scan produces the same choices. Only the claimed nest reaches the workbench.
+
+In 1,600 matched fresh-cell Blackridge scans per tool, the Hand resonator revealed an Aurora crown five times. The Twin-coil revealed 17 and the Spectral array 45. On a separate Twin-coil run across 48 seeds, revisiting the same four cells on five successive outings dropped detection from 79% on the first outing to 23% on the fifth. Three outings on other grounds restored the cells and returned detection to 73% across that sample.

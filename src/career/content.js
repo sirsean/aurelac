@@ -2,18 +2,39 @@
 export const ROUTES = {
   local: {
     name: 'Local Ground', fare: 0, searches: 4, chance: 0.75, weights: [90, 9, 1],
+    grid: 3, chart: [19, 40], required: 0,
+    pearls: [{ amber: 58, cloud: 23, rust: 15, reed: 4 }, { salt: 60, iron: 30, jade: 10 }, { violet: 95, star: 5 }],
     art: 'local', ground: '#85836a', description: 'Sheltered ground within walking distance. A good place to work with an empty purse.',
     empty: 'The exposed roots are dry and flat here. Nothing has put on a shell.',
   },
   flats: {
     name: 'Root Flats', fare: 5, searches: 5, bulkSearches: 7, chance: 0.9, weights: [78, 19, 3],
+    grid: 4, chart: [47, 16], required: 0,
+    pearls: [{ amber: 24, cloud: 34, rust: 9, reed: 33 }, { salt: 24, jade: 30, opal: 46 }, { violet: 63, star: 31, midnight: 6 }],
     art: 'flats', ground: '#738989', description: 'Nests crowd the old channels. Bring a larger case if you mean to make the fare back in volume.',
     empty: 'Silt filled this channel before the roots could take hold.',
   },
   deep: {
     name: 'Deep Folds', fare: 9, searches: 4, chance: 0.55, weights: [30, 40, 30],
+    grid: 4, chart: [76, 81], required: 0,
+    pearls: [{ amber: 47, cloud: 11, rust: 34, reed: 8 }, { iron: 52, jade: 28, opal: 20 }, { violet: 65, star: 12, blood: 13, midnight: 10 }],
     art: 'deep', ground: '#987763', description: 'The clefts are far apart. You can come back empty, but deep amber turns up here more often.',
     empty: 'Just a red seam in the rock. The next cleft is up ahead.',
+  },
+  vermilion: {
+    name: 'Vermilion Shelf', fare: 13, searches: 5, chance: 0.68, weights: [22, 39, 39],
+    grid: 5, chart: [77, 37], required: 10,
+    pearls: [{ amber: 20, rust: 65, reed: 15 }, { iron: 62, jade: 27, opal: 11 }, { violet: 19, blood: 61, midnight: 18, eclipse: 2 }],
+    art: 'deep', ground: '#a8735d', description: 'Iron-red shelves above the channels. Red echoes are often Iron rose or Vermilion fire.',
+    empty: 'The ridgeline carries the echo onward. Nothing is anchored here.',
+  },
+  blackridge: {
+    name: 'Blackridge', fare: 19, searches: 6, chance: 0.63, weights: [13, 29, 58],
+    grid: 5, chart: [51, 60], required: 24,
+    pearls: [{ cloud: 59, rust: 15, reed: 26 }, { salt: 35, jade: 17, opal: 48 },
+      { violet: 25, star: 20, blood: 13, midnight: 37, eclipse: 4, aurora: 1 }],
+    art: 'deep', ground: '#746d70', description: 'An old root bed under a fractured ridge. A double echo may lead to an exceptional pearl.',
+    empty: 'Thin stone rings all the way down to the rubble. No nest takes hold.',
   },
 };
 
@@ -104,9 +125,23 @@ export const CONTRACTS = {
 };
 
 export const ORDERS = {
-  flats: { name: 'A matched flats pair', description: 'Two solo Root Flats pearls, sound or pristine.', count: 2, premium: 0.25, route: 'flats', condition: 'sound' },
-  small: { name: 'A clear small pearl', description: 'One pristine small pearl from a solo trip.', count: 1, premium: 0.3, size: 'Small', condition: 'pristine' },
-  deep: { name: 'Deep amber for the dealer', description: 'One sound or pristine deep amber pearl from a solo trip.', count: 1, premium: 0.2, depth: 'deep', condition: 'sound' },
+  flats: { slot: 'commission', dealer: 'Hest & Vale', name: 'A matched flats pair', description: 'Two Root Flats pearls, sound or pristine.', count: 2, premium: 0.25, route: 'flats', condition: 'sound' },
+  small: { slot: 'commission', dealer: 'Hest & Vale', name: 'A clear small pearl', description: 'One pristine small pearl.', count: 1, premium: 0.30, size: 'Small', condition: 'pristine' },
+  deep: { slot: 'commission', dealer: 'Hest & Vale', name: 'Deep amber for the dealer', description: 'One sound or pristine deep amber pearl.', count: 1, premium: 0.20, depth: 'deep', condition: 'sound', grounds: 'deep' },
+  star: { slot: 'commission', dealer: 'Hest & Vale', name: 'A star for the cabinet', kind: 'star', count: 1, premium: 0.65, condition: 'sound', grounds: 'flats' },
+  jade: { slot: 'bounty', dealer: 'Orra’s Counter', name: 'Jade for a binding', kind: 'jade', count: 1, flat: 57, condition: 'sound', grounds: 'flats' },
+  fire: { slot: 'bounty', dealer: 'Orra’s Counter', name: 'A fire for the kiln', kind: 'blood', count: 1, flat: 103, condition: 'sound', grounds: 'vermilion', required: 10 },
+  night: { slot: 'bounty', dealer: 'Orra’s Counter', name: 'Midnight centerpiece', kind: 'midnight', count: 1, flat: 118, condition: 'sound', grounds: 'blackridge', required: 24 },
+  rust: { slot: 'standing', dealer: 'Port Guild', name: 'Rustseed for the guild', kind: 'rust', count: 1, standing: 5, condition: 'sound', grounds: 'local' },
+  iron: { slot: 'standing', dealer: 'Port Guild', name: 'The guild’s iron seal', kind: 'iron', count: 1, standing: 8, condition: 'sound', grounds: 'deep' },
+  reed: { slot: 'standing', dealer: 'Port Guild', name: 'Two reeds for the west desk', kind: 'reed', count: 2, standing: 9, condition: 'sound', grounds: 'flats' },
+  opal: { slot: 'gear', dealer: 'Survey Stores', name: 'An opal for the forge', kind: 'opal', count: 1, gear: ['scanner', 'dual'], fallback: 54, condition: 'sound', grounds: 'flats' },
+  salt: { slot: 'gear', dealer: 'Survey Stores', name: 'Salt lace trade', kind: 'salt', count: 1, gear: ['blade', 'fine'], fallback: 42, condition: 'sound', grounds: 'local' },
+  spectral: { slot: 'gear', dealer: 'Survey Stores', name: 'A spectral calibration stone', kind: 'midnight', count: 1, gear: ['scanner', 'spectral'], fallback: 133, condition: 'pristine', grounds: 'vermilion', required: 10 },
+  violet: { slot: 'collector', dealer: 'Pell’s Cabinet', name: 'A violet for the cabinet', kind: 'violet', count: 1, flat: 84, condition: 'pristine', grounds: 'deep' },
+  midnight: { slot: 'collector', dealer: 'Pell’s Cabinet', name: 'Night glass for the cabinet', kind: 'midnight', count: 1, flat: 98, condition: 'pristine', grounds: 'deep' },
+  eclipse: { slot: 'archive', dealer: 'The Green Archive', name: 'Eclipse heart wanted', kind: 'eclipse', count: 1, flat: 225, condition: 'sound', grounds: 'blackridge', required: 24 },
+  aurora: { slot: 'archive', dealer: 'The Green Archive', name: 'The crown commission', kind: 'aurora', count: 1, flat: 340, condition: 'sound', grounds: 'blackridge', required: 24 },
 };
 
 export const OBSERVATIONS = {

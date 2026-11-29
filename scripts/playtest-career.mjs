@@ -9,6 +9,7 @@ function solo(seed, route, capacity, kit = 'free', choice = 'fill') {
   let save = createCareer(seed);
   // This harness starts mature comparison profiles at the same ledger.
   save.wallet = 500;
+  save.reputation = ROUTES[route].required;
   save.capacity = capacity;
   save.kitTier = capacity >= 5 ? 3 : capacity >= 3 ? 2 : capacity - 1;
   save.soloTrips = 1;
@@ -102,7 +103,7 @@ function earnedStory() {
   const packing = emptyStock();
   packing.diffuser.basic = packing.fazer.basic = 2;
   const routeTries = [];
-  while (state.order.template === 'flats' && routeTries.length < 8) {
+  while (state.orders[0].template === 'flats' && routeTries.length < 8) {
     state = act(state, 'depart', { route: 'flats', packing });
     while (state.activity.remaining > 0 && state.activity.cargo.length < 2) {
       state = act(state, 'search');
@@ -119,13 +120,13 @@ function earnedStory() {
         && ['pristine', 'sound'].includes(gradeOf(appraisal)));
     if (matching.length >= 2) {
       state = act(state, 'keep', { id: matching[0].id });
-      state = act(state, 'fillOrder', { id: state.order.id, items: matching.slice(0, 2).map(({ id }) => id) });
+      state = act(state, 'fillOrder', { id: state.orders[0].id, items: matching.slice(0, 2).map(({ id }) => id) });
     }
     for (const id of open.finds.slice(1)) {
       const pearl = state.pearls[id];
       if (pearl.status === 'dealer' && gradeOf(pearl.appraisal) === 'clouded') state = act(state, 'sell', { id });
     }
-    if (state.wallet < 5 && state.order.template === 'flats') {
+    if (state.wallet < 5 && state.orders[0].template === 'flats') {
       const spare = Object.values(state.pearls).find(({ status }) => status === 'dealer');
       if (spare) state = act(state, 'sell', { id: spare.id });
     }

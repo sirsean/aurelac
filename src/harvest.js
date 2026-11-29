@@ -395,6 +395,7 @@ export function storeHarvest(harvest) {
     outcome, size: intrinsic.size, diameter: intrinsic.diameter, amberDepth: intrinsic.amberDepth, clarity,
     pattern: harvest.pearl.pattern,
     observation: observations.join(' ') || 'Clear under the work light.',
+    ...(intrinsic.kind && !ruined ? { kind: intrinsic.kind } : {}),
     ...(intrinsic.depth ? { depth: intrinsic.depth } : {}),
   };
   if (!ruined) harvest.appraisal.surface = pearlSurface(harvest);

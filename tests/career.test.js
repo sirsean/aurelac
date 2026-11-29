@@ -335,7 +335,7 @@ test('case ladder supports a six-pearl Flats haul and an atomic commission from 
   assert.equal(state.capacity, 6);
   assert.throws(() => at(state, 'buyCase', { capacity: 7 }), CareerRuleError);
   state = at(at(state, 'openOrder'), 'pin', { goal: 'order' });
-  const order = state.order;
+  const order = state.orders[0];
   state = at(state, 'depart', { route: 'flats' });
   assert.equal(state.activity.remaining, 7);
   state.activity.terms.chance = 1;
@@ -392,6 +392,7 @@ test('fixed account seeds reproduce the route and crew families within sampling 
     for (const seed of seeds) {
       const state = createCareer(seed);
       state.wallet = route.fare;
+      state.reputation = route.required;
       state.soloTrips = 1;
       const encounter = at(at(state, 'depart', { route: id }), 'search').activity.candidate;
       if (encounter) finds[encounter.family]++;

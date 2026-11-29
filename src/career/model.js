@@ -3,10 +3,12 @@ import { createSpecimen } from '../specimen.js';
 import { createHarvest } from '../harvest.js';
 import { nodeFor } from '../nodes.js';
 import {
-  BLADES, CASE_PRICES, CHEMICALS, CONDITIONS, CONTRACTS, FAMILIES, GRADES,
-  NESTS, ORDERS, ROUTES, STONES, SUPPLY_KITS, routeSearches, supplyKit,
+  CASE_PRICES, CHEMICALS, CONDITIONS, CONTRACTS, FAMILIES, GRADES,
+  ORDERS, ROUTES, SUPPLY_KITS, routeSearches, supplyKit,
 } from './content.js';
-import { eligibleForOrder, gradeOf, offerFor, orderTotal } from './economy.js';
+import { eligibleForOrder, GEAR, gradeOf, offerFor, orderReward, ownsGear, vacantOrderSlots } from './economy.js';
+import { pickPearlKind } from './pearls.js';
+import { SCANNERS, cellName, cellWear, markCell, scannerFor, surveyChance, surveyFamilies, terrainAt, visibleCandidates } from './survey.js';
 
 export const CAREER_VERSION = 2;
 
@@ -39,6 +41,18 @@ function forecast(state, route) {
   return { condition, remark: Math.floor(random(state) * 2), route };
 }
 
+export function restoreHuntingFields(state) {
+  state.orders ??= state.order ? [state.order] : [];
+  delete state.order;
+  state.surveyCount ??= 0;
+  state.grounds ??= {};
+  state.gear.scanner ??= 'hand';
+  state.gear.scanners ??= ['hand'];
+  const extra = { rng: (state.rng ^ 0x851fa638) >>> 0 };
+  for (const route of Object.keys(ROUTES)) state.offers[route] ??= forecast(extra, route);
+  return state;
+}
+
 export function createCareer(seed = (Math.random() * 0x100000000) >>> 0) {
   const state = {
     version: CAREER_VERSION, revision: 0, rng: seed >>> 0, serial: 0,
@@ -46,10 +60,10 @@ export function createCareer(seed = (Math.random() * 0x100000000) >>> 0) {
     settings: { sound: true, haptics: true },
     gear: { blade: 'basic', stone: 'basic', blades: { basic: 0 }, stones: ['basic'] },
     locker: emptyStock(), offers: {}, pearls: {}, journal: {}, receipts: [],
-    activity: null, order: null, orderSerial: 0, goal: null, legacy: null,
+    activity: null, orders: [], orderSerial: 0, goal: null, legacy: null,
   };
-  for (const route of Object.keys(ROUTES)) state.offers[route] = forecast(state, route);
-  return state;
+  for (const route of ['local', 'flats', 'deep']) state.offers[route] = forecast(state, route);
+  return restoreHuntingFields(state);
 }
 
 function materialize(activity, family, guaranteed = false) {
@@ -70,10 +84,13 @@ function materialize(activity, family, guaranteed = false) {
     : amberRoll > 0.85 && family < 2 ? 'pale' : 'amber';
   const amberDepth = depth === 'deep' ? 84 + Math.floor(clarityRoll * 13)
     : depth === 'pale' ? 32 + Math.floor(clarityRoll * 15) : 58 + Math.floor(clarityRoll * 20);
+  const ground = ROUTES[activity.route] ?? ROUTES[activity.contract === 'jeweler' ? 'deep' : 'local'];
+  const kind = guaranteed ? 'amber' : pickPearlKind(ground.pearls[family], pattern, SCANNERS[activity.scanner]?.rare ?? 1);
   return {
     id: `${activity.id}/${++activity.sequence}`, seed, layoutSeed, pattern, family, presentation,
     condition: activity.condition, route: activity.route ?? null, contract: activity.contract ?? null,
-    shell: node.shell.art, intrinsic: { ...node.pearl, depth, amberDepth },
+    shell: node.shell.art, intrinsic: { ...node.pearl, kind, depth, amberDepth },
+    ...(activity.kind === 'solo' ? { cell: activity.lastCell, scanner: activity.scanner } : {}),
     undercoatPatch: !guaranteed && undercoatRoll < 0.28 ? pattern % 11 : -1,
   };
 }
@@ -261,14 +278,14 @@ function ownsPearl(state, id) {
   return pearl;
 }
 
-function sell(state, pearl, proceeds, status = 'sold') {
+function sell(state, pearl, proceeds, status = 'sold', saleStanding = true) {
   const receipt = state.receipts.find(({ id }) => id === pearl.trip);
   const goal = receipt?.trackedGoal;
   const before = goal && goal.rule.type !== 'order' ? goalProgress(state, goal.rule).current : null;
   pearl.status = status;
   pearl.proceeds = proceeds;
   state.wallet += proceeds;
-  if (pearl.origin === 'solo' && ['sound', 'pristine'].includes(gradeOf(pearl.appraisal))) {
+  if (saleStanding && pearl.origin === 'solo' && ['sound', 'pristine'].includes(gradeOf(pearl.appraisal))) {
     state.reputation = Math.min(100, state.reputation + 1);
   }
   const discovery = state.journal[pearl.discovery];
@@ -282,10 +299,37 @@ function sell(state, pearl, proceeds, status = 'sold') {
   }
 }
 
-function issueOrder(state) {
-  const keys = Object.keys(ORDERS);
-  const index = state.orderSerial++;
-  return { id: `order-${state.orderSerial}`, template: keys[index % keys.length] };
+function issueOrder(state, slot, previous) {
+  const keys = Object.keys(ORDERS).filter((key) => ORDERS[key].slot === slot);
+  const start = previous ? keys.indexOf(previous) + 1 : 0;
+  const template = [...keys.slice(start), ...keys.slice(0, start)]
+    .find((key) => state.reputation >= (ORDERS[key].required ?? 0));
+  return { id: `order-${++state.orderSerial}`, template };
+}
+
+function postOrders(state) {
+  for (const slot of vacantOrderSlots(state)) state.orders.push(issueOrder(state, slot));
+}
+
+function replaceOrder(state, order) {
+  const slot = ORDERS[order.template].slot;
+  const next = issueOrder(state, slot, order.template);
+  if (next.template) state.orders[state.orders.indexOf(order)] = next;
+  else state.orders = state.orders.filter((item) => item !== order);
+  postOrders(state);
+}
+
+function grantGear(state, kind, id) {
+  if (kind === 'blade') state.gear.blades[id] = 0;
+  else state.gear[`${kind}s`].push(id);
+}
+
+function closeCandidates(state, activity, taken) {
+  for (const node of visibleCandidates(activity)) {
+    if (node.id !== taken) state.journal[node.id].outcome = 'Passed';
+  }
+  activity.candidate = null;
+  activity.alternates = [];
 }
 
 export function goalProgress(state, goal = state.goal) {
@@ -310,6 +354,7 @@ const actions = {
   depart(state, { route, packing }) {
     port(state);
     requireRule(valid(ROUTES, route), 'Choose a listed route.');
+    requireRule(state.reputation >= ROUTES[route].required, `This ground requires ${ROUTES[route].required} standing.`);
     const terms = structuredClone(ROUTES[route]);
     terms.searches = routeSearches(terms, state.capacity);
     spend(state, terms.fare);
@@ -319,6 +364,7 @@ const actions = {
     state.activity = {
       ...activity, route, terms, seed: activity.rng, condition: state.offers[route].condition, packed,
       outbound: structuredClone(packed), cargo: [], remaining: terms.searches,
+      scanner: state.gear.scanner, scanned: [], alternates: [],
       first: first && route === 'local', observation: null,
     };
     for (const chemical of Object.keys(CHEMICALS)) {
@@ -326,33 +372,51 @@ const actions = {
     }
   },
 
-  search(state) {
+  search(state, { cell }) {
     const trip = state.activity;
     requireRule(trip?.kind === 'solo' && !trip.candidate && !trip.working, 'Finish this encounter before searching again.');
     requireRule(trip.remaining > 0 && trip.cargo.length < state.capacity, 'It’s time to return to port.');
     const guaranteed = trip.first && trip.remaining === trip.terms.searches;
+    const size = trip.terms.grid ?? ROUTES[trip.route].grid;
+    const scanned = trip.scanned ??= [];
+    const target = cell ?? Array.from({ length: size * size }, (_, index) => index).find((index) => !scanned.includes(index));
+    requireRule(Number.isInteger(target) && target >= 0 && target < size * size, 'Choose a cell on this survey grid.');
+    requireRule(!scanned.includes(target), 'You already scanned that cell on this outing.');
+    const wear = cellWear(state, trip.route, target);
+    const scanner = SCANNERS[trip.scanner] ?? scannerFor(state);
+    const terrain = terrainAt(size, target);
+    const chance = surveyChance(trip.terms.chance, scanner, wear, terrain);
+    const families = surveyFamilies(trip.terms.weights, scanner, terrain);
+    markCell(state, trip.route, target, wear);
+    scanned.push(target);
+    trip.lastCell = target;
     trip.remaining--;
-    const found = random(trip) < trip.terms.chance || guaranteed;
-    trip.candidate = found ? drawNode(state, trip.terms.weights, guaranteed) : null;
+    const found = random(trip) < chance || guaranteed;
+    trip.candidate = found ? drawNode(state, families, guaranteed) : null;
+    trip.alternates = [];
+    for (let echo = 1; found && echo < scanner.echoes; echo++) {
+      if (random(trip) < chance * (echo === 1 ? 0.75 : 0.55)) trip.alternates.push(drawNode(state, families));
+    }
+    trip.decisions.push(`Scanned ${cellName(size, target)}`);
     trip.observation = found ? null : trip.terms.empty;
   },
 
   pass(state, { id }) {
     const trip = state.activity;
-    requireRule(trip?.kind === 'solo' && trip.candidate?.id === id, 'That specimen has already been passed.');
-    state.journal[id].outcome = 'Passed';
-    trip.decisions.push(`Passed ${NESTS[trip.candidate.presentation].name.toLowerCase()}`);
-    trip.candidate = null;
+    const candidates = visibleCandidates(trip);
+    requireRule(trip?.kind === 'solo' && candidates.some((node) => node.id === id), 'That scan has already been passed.');
+    trip.decisions.push(`Passed ${candidates.length} ${candidates.length === 1 ? 'nest' : 'nests'}`);
+    closeCandidates(state, trip);
   },
 
   take(state, { id }, now) {
     const activity = state.activity;
-    requireRule(id && activity?.candidate?.id === id && !activity.working, 'That specimen is no longer on the pad.');
+    const encounter = visibleCandidates(activity).find((node) => node.id === id);
+    requireRule(encounter && !activity.working, 'That specimen is no longer on the pad.');
     requireRule(activity.kind === 'solo' ? activity.cargo.length < state.capacity : now < activity.endAt,
       activity.kind === 'solo' ? 'Your case is full.' : 'The horn has sounded.');
-    const encounter = activity.candidate;
     activity.working = { encounter, bench: createEncounterBench(state, encounter, now), applications: [] };
-    activity.candidate = null;
+    closeCandidates(state, activity, id);
     state.journal[id].outcome = 'Working';
   },
 
@@ -403,6 +467,7 @@ const actions = {
     requireRule(state.activity, 'You are already at port.');
     requireRule(!state.activity.working || confirmed, 'Confirm abandoning the working specimen.');
     abandon(state);
+    if (state.activity.kind === 'solo') closeCandidates(state, state.activity);
     state.activity.decisions.push(state.activity.kind === 'solo' ? 'Returned to port' : 'Ended the shift');
     if (state.activity.kind === 'solo') finishSolo(state);
     else finishShift(state);
@@ -453,16 +518,13 @@ const actions = {
 
   equip(state, { kind, id, buy = false }) {
     port(state);
-    requireRule(['blade', 'stone'].includes(kind), 'Choose a tool.');
-    const blade = kind === 'blade';
-    const catalog = blade ? BLADES : STONES;
+    requireRule(valid(GEAR, kind), 'Choose a tool.');
+    const catalog = GEAR[kind];
     requireRule(valid(catalog, id), 'Choose a listed tool.');
-    const owned = blade ? valid(state.gear.blades, id) : state.gear.stones.includes(id);
-    if (!owned) {
+    if (!ownsGear(state, kind, id)) {
       requireRule(buy, 'Buy this tool before equipping it.');
       spend(state, catalog[id].price);
-      if (blade) state.gear.blades[id] = 0;
-      else state.gear.stones.push(id);
+      grantGear(state, kind, id);
     }
     state.gear[kind] = id;
   },
@@ -482,40 +544,49 @@ const actions = {
 
   openOrder(state) {
     port(state);
-    state.order ??= issueOrder(state);
+    postOrders(state);
   },
 
   declineOrder(state, { id }) {
     port(state);
-    requireRule(state.order?.id === id, 'That order is no longer posted.');
+    const order = state.orders.find((item) => item.id === id);
+    requireRule(order, 'That order is no longer posted.');
     if (state.goal?.type === 'order' && state.goal.order.id === id) state.goal = null;
-    state.order = issueOrder(state);
+    replaceOrder(state, order);
   },
 
   fillOrder(state, { id, items }) {
     port(state);
-    const order = state.order;
-    requireRule(order?.id === id && Array.isArray(items)
+    const order = state.orders.find((item) => item.id === id);
+    requireRule(order && Array.isArray(items)
       && new Set(items).size === ORDERS[order.template].count && items.length === ORDERS[order.template].count,
     'Choose the stated number of distinct pearls.');
     const pearls = items.map((item) => ownsPearl(state, item));
     requireRule(pearls.every((pearl) => eligibleForOrder(pearl, order)), 'One pearl no longer matches the order.');
-    const { bonus } = orderTotal(pearls, order);
+    const reward = orderReward(state, order, pearls);
     if (state.goal?.type === 'order' && state.goal.order.id === id) state.goal.fulfilled = true;
-    const perPearl = Math.floor(bonus / pearls.length);
+    const premium = reward.bonus !== undefined;
+    const pool = premium ? reward.bonus : reward.coins;
+    const perPearl = Math.floor(pool / pearls.length);
     for (const [index, pearl] of pearls.entries()) sell(state, pearl,
-      pearl.offer + perPearl + (index < bonus % pearls.length ? 1 : 0), 'commission');
-    state.order = issueOrder(state);
+      (premium ? pearl.offer : 0) + perPearl + (index < pool % pearls.length ? 1 : 0), 'commission', reward.coins > 0);
+    const standing = state.reputation;
+    if (reward.standing) state.reputation = clamp(standing + reward.standing, 0, 100);
+    if (reward.gear) grantGear(state, ...reward.gear);
+    state.lastOrder = { template: order.template, ...reward,
+      ...(reward.standing ? { standing: state.reputation - standing } : {}) };
+    replaceOrder(state, order);
   },
 
-  pin(state, { goal }) {
+  pin(state, { goal, orderId }) {
     port(state);
     if (goal === 'case') {
       requireRule(state.capacity < 6, 'Your case is at full capacity.');
       state.goal = { type: 'case', capacity: state.capacity + 1, price: CASE_PRICES[state.capacity - 1] };
     } else if (goal === 'order') {
-      requireRule(state.order, 'Visit the dealer to see the order.');
-      state.goal = { type: 'order', order: structuredClone(state.order), fulfilled: false };
+      const order = orderId ? state.orders.find((item) => item.id === orderId) : state.orders[0];
+      requireRule(order, 'Visit the dealer to see the order.');
+      state.goal = { type: 'order', order: structuredClone(order), fulfilled: false };
     } else if (goal === 'freight' || goal === 'jeweler') {
       state.goal = { type: 'crew', id: goal };
     } else if (goal === null) state.goal = null;

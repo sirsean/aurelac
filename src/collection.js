@@ -21,7 +21,7 @@ export function createCollection(dialog) {
     tray.hidden = true;
     record.hidden = false;
     nodeLabel.textContent = nodeCode(slot.seed);
-    heading.textContent = pearlColorName(slot.pearl);
+    heading.textContent = pearlColorName(slot.pearl, slot.appraisal);
     appraisalView.show(slot.pearl, slot.appraisal);
     scroll.scrollTop = 0;
     heading.focus({ preventScroll: true });
@@ -51,7 +51,7 @@ export function createCollection(dialog) {
     const label = document.createElement('span');
     label.className = 'pearl-slot-label';
     const name = document.createElement('strong');
-    name.textContent = pearlColorName(pearl);
+    name.textContent = pearlColorName(pearl, appraisal);
     const summary = document.createElement('span');
     summary.textContent = `${appraisal.diameter} mm · ${appraisal.outcome}`;
     label.append(name, summary);

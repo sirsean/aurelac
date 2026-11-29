@@ -153,19 +153,19 @@ async function checkMatureCareer() {
     }
     state = step(state, 'leave');
     assert.equal(state.receipts.at(-1).finds.length, 6);
-    const matches = Object.values(state.pearls).filter((pearl) => eligibleForOrder(pearl, state.order));
+    const matches = Object.values(state.pearls).filter((pearl) => eligibleForOrder(pearl, state.orders[0]));
     assert.ok(matches.length >= 2);
     const pair = matches.slice(0, 2);
     state = step(state, 'keep', { id: pair[0].id });
     const keptOutsideOrder = Object.values(state.pearls).find((pearl) => !pair.some(({ id }) => id === pearl.id));
     state = step(state, 'keep', { id: keptOutsideOrder.id });
-    const { base, bonus } = orderTotal(pair, state.order);
+    const { base, bonus } = orderTotal(pair, state.orders[0]);
     const mature = await context.newPage();
     await context.addInitScript(({ key, snapshot }) => {
       if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(snapshot));
     }, { key: CAREER_KEY, snapshot: state });
     await mature.goto(new URL('?view=dealer', url).href);
-    for (const { id } of pair) await mature.locator(`[data-order-item="${id}"]`).check();
+    for (const { id } of pair) await mature.locator(`[data-order="${state.orders[0].id}"] [data-order-item="${id}"]`).check();
     await mature.getByRole('button', { name: `Fulfill for ${base + bonus} coins` }).tap();
     await mature.reload();
     const final = await mature.evaluate((key) => JSON.parse(localStorage.getItem(key)), CAREER_KEY);
@@ -284,15 +284,25 @@ async function checkTripReview() {
     await press('Receipt');
     await press('Review dealer offers');
     await press(`Sell for ${returned.pearls[find].offer} coins`);
-    await press('Pin order');
+    await review.getByRole('heading', { name: 'A matched flats pair' }).locator('..')
+      .getByRole('button', { name: 'Pin order', exact: true }).tap();
     await press('Trip receipt');
     const goal = review.locator('.pinned-goal');
-    assert.match(await goal.textContent(), /Save for a 3-slot case\s*39 \/ 40/);
+    const funded = Math.min(40, returned.wallet + returned.pearls[find].offer);
+    assert.match(await goal.textContent(), new RegExp(`Save for a 3-slot case\\s*${funded} / 40`));
     assert.doesNotMatch(await goal.textContent(), /matched flats pair/i);
 
     await press('Review repeat loadout');
     await review.reload();
     await review.getByRole('heading', { name: 'Solo expedition', exact: true }).waitFor();
+    const chartFits = await review.locator('.field-chart').evaluate((chart) => {
+      const frame = chart.getBoundingClientRect();
+      const sites = [...chart.querySelectorAll('.chart-site')].map((site) => site.getBoundingClientRect());
+      return sites.every((site, i) => site.left >= frame.left && site.right <= frame.right && site.top >= frame.top
+        && site.bottom <= frame.bottom && sites.slice(0, i).every((other) =>
+          site.right <= other.left || site.left >= other.right || site.bottom <= other.top || site.top >= other.bottom));
+    });
+    assert.ok(chartFits, 'The 320px chart must keep all the destinations visible and tappable');
     assert.equal(await review.getByLabel('Basic Diffuser packed', { exact: true }).textContent(), '2');
     assert.match(await notes.textContent(), /Pack one extra dose of Diffuser/);
     await press('Outfitter');
@@ -330,7 +340,7 @@ try {
   assert.equal((await saved()).wallet, 0);
   await screenshot('loadout');
   await tap('Depart');
-  await tap('Search ground');
+  await page.getByRole('button', { name: /^Scan A1,/ }).tap();
   await page.locator('.encounter-node img').evaluate((image) => image.decode());
   await screenshot('encounter');
   const encounter = (await saved()).activity.candidate;
