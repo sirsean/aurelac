@@ -131,7 +131,6 @@ function encounterPlate(node, ground, routeArt) {
     ${routeArt ? routeImage(routeArt, 'encounter-ground') : ''}
     <div class="encounter-node">
       <img src="/art/husk-${nodeFor(node.seed).shell.art}.webp" alt="${e(nest.name)}">
-      ${node.presentation === 'buried' ? '<span class="buried-bank" aria-hidden="true"></span>' : ''}
       ${mark}
     </div>
   </figure>`;
