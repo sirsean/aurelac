@@ -227,12 +227,12 @@ try {
   }, { key: CAREER_KEY, snapshot: createCareer(11805) });
   await page.goto(url);
   await page.getByRole('heading', { name: 'Prospecting port' }).waitFor();
-  const selectableButtons = await page.locator('button').evaluateAll((buttons) => buttons
-    .filter((button) => getComputedStyle(button).userSelect !== 'none')
-    .map((button) => button.id || button.textContent.trim()));
-  assert.deepEqual(selectableButtons, [], 'Button labels must not trigger native text selection');
   await screenshot('port');
   await tap(/^Solo /);
+  await page.getByRole('heading', { name: 'Solo expedition', exact: true }).dblclick();
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), '', 'Text near controls should not be selectable');
+  await page.keyboard.press('ControlOrMeta+a');
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), '', 'Select All should not select game text');
   assert.equal((await saved()).wallet, 0);
   await screenshot('loadout');
   await tap('Depart');
