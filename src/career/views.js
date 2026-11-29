@@ -12,14 +12,21 @@ const coin = (n) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
 const tone = (grade) => grade[0].toUpperCase() + grade.slice(1);
 const signed = (number) => number > 0 ? `+${number}` : String(number);
 const art = (name) => `/art/prospecting-${name}.webp`;
-const shelf = (title, content) => `<section class="career-card"><h2>${e(title)}</h2>${content}</section>`;
+const stamp = (text) => `<span class="green-moon ink-stamp" aria-hidden="true">${e(text)}</span>`;
+const crewStamp = { survey: 'Survey', freight: 'Freight', jeweler: 'Jeweler' };
+const shelf = (title, content, inscription) => `<section class="career-card">${inscription
+  ? `<div class="stamped-heading"><h2>${e(title)}</h2>${stamp(inscription)}</div>`
+  : `<h2>${e(title)}</h2>`}${content}</section>`;
 const actions = (html) => `<div class="career-actions">${html}</div>`;
 const stat = (label, value) => `<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`;
 const back = (label = 'Port', view = 'port') => button(label, 'view', { value: view });
 const ticker = (id) => `<output data-shift-clock="${e(id)}" aria-label="Time remaining"></output>`;
 
-function heading(title, eyebrow = 'Bakhroma Green', nav = back()) {
-  return `<header class="career-heading rule-heading"><div><p class="eyebrow">${e(eyebrow)}</p><h1>${e(title)}</h1></div>${nav}</header>`;
+function heading(title, eyebrow = 'Bakhroma Green', nav = back(), inscription) {
+  const label = `<h1>${e(title)}</h1>`;
+  return `<header class="career-heading rule-heading"><div><p class="eyebrow">${e(eyebrow)}</p>${inscription
+    ? `<div class="stamped-heading">${label}${stamp(inscription)}</div>`
+    : label}</div>${nav}</header>`;
 }
 function routeImage(route, className = '') {
   return `<img class="route-illustration ${className}" src="${art(route.art)}" alt="">`;
@@ -210,7 +217,7 @@ export function dealerView(state, chosen) {
       (pearl.status === 'dealer' ? button('Keep in collection', 'keep', { value: pearl.id }) : '')
       + button(`Sell for ${coin(pearl.offer)}`, 'sell', { value: pearl.id, primary: true }))).join('')
     : '<p class="career-inline-note">Your offers appear here when you return with pearls.</p>';
-  return `${heading('Dealer', 'Appraisal counter')}${matchesOrder || !pearls.length ? commission + offers : offers + commission}`;
+  return `${heading('Dealer', 'Appraisal counter', back(), 'Dealer')}${matchesOrder || !pearls.length ? commission + offers : offers + commission}`;
 }
 
 export function outfitterView(state) {
@@ -235,7 +242,7 @@ export function outfitterView(state) {
   return `${heading('Outfitter', 'Locker and tools')}
     <div class="career-columns">${shelf('Storage case', `<p>${state.capacity} of 6 slots fitted. ${next ? `Next upgrade adds one slot for ${coin(next)}.` : 'All slots fitted.'}</p>
       ${next ? actions(button(`Fit ${state.capacity + 1} slots`, 'buy-case', { primary: true, disabled: state.wallet < next })
-        + button('Pin case goal', 'pin', { value: 'case' })) : ''}`)}
+        + button('Pin case goal', 'pin', { value: 'case' })) : ''}`, 'Case')}
       ${shelf('Compare the grades', `<p>${OBSERVATIONS.outfitter[Number(paidStock)]}</p>
         <div class="grade-samples" aria-label="Diffuser spread on the same patch">${Object.values(GRADES).map((grade) =>
           `<figure><span style="--spread:${grade.spread}"></span><figcaption>${grade.name}</figcaption>${button('Try', 'practice-grade', { value: grade.name.toLowerCase(), extra: `aria-label="Try ${grade.name} supplies"` })}</figure>`).join('')}</div>`)}</div>
@@ -252,7 +259,7 @@ export function contractsView(state, reviewing) {
       const delivered = shifts.reduce((sum, receipt) => sum + receipt.totals.accepted, 0);
       return `<section class="career-card contract-card${reviewing === id ? ' review-contract' : ''}"><p class="eyebrow">${locked ? `Locked · ${terms.required} standing` :
         delivered ? `${delivered} delivered on prior shifts` : 'Open for work'}</p>
-        <h2>${e(terms.name)}</h2><p>${e(terms.briefs[0])}</p>
+        <div class="stamped-heading"><h2>${e(terms.name)}</h2>${stamp(crewStamp[id])}</div><p>${e(terms.briefs[0])}</p>
         <dl class="career-stats">${stat('Shift', `${terms.seconds} seconds`)}${stat('Per delivery', coin(terms.pay))}
           ${stat('Pristine bonus', coin(terms.bonus))}${stat('Standing', `${signed(terms.rep.pristine)} pristine · ${signed(terms.rep.sound)} sound · ${signed(terms.rep.clouded)} clouded · ${terms.rep.ruined} ruined`)}</dl>
         <p class="career-inline-note">Standard supplies and crew cases issued. Bring your blade and stone. The crew owns the haul.</p>
@@ -291,7 +298,7 @@ export function receiptView(state) {
     + (state.pearls[id]?.status === 'kept' ? state.pearls[id].offer : 0), 0) : 0;
   const cost = solo ? Object.values(receipt.used)
     .reduce((sum, grades) => sum + grades.standard * GRADES.standard.price + grades.premium * GRADES.premium.price, 0) : 0;
-  return `${heading(title, solo ? 'Trip receipt' : 'Shift receipt')}
+  return `${heading(title, solo ? 'Trip receipt' : 'Shift receipt', back(), crewStamp[receipt.contract])}
     <section class="career-card trip-receipt">
     <dl class="career-stats">${solo
       ? stat('Searches', receipt.searches) + stat('Packed pearls', receipt.finds.length) + stat('Gross dealer value', coin(receipt.gross))

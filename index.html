@@ -7,12 +7,16 @@
     <meta name="description" content="An Aurelac harvesting game set on Bakhroma Green." />
     <title>Aurelac | Harvest Bench</title>
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link rel="preload" as="font" href="/fonts/GreenMoon.otf" type="font/otf" crossorigin />
     <link rel="preload" as="font" href="/fonts/barlow-condensed-extrabold.woff2" type="font/woff2" crossorigin />
   </head>
   <body>
     <header class="masthead">
       <div class="masthead-inner">
-        <div class="wordmark"><img src="/mark.svg" alt="" width="30" height="30" /> Aurelac</div>
+        <div class="wordmark">
+          <span class="green-moon wordmark-script" aria-hidden="true">Aurelac</span>
+          <span class="wordmark-name">Aurelac</span>
+        </div>
         <nav class="masthead-actions" aria-label="Workbench reference">
           <button class="guide-button" id="open-port" type="button" hidden>
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 12H4m0 0 6-6m-6 6 6 6" /></svg>
@@ -56,7 +60,10 @@
               <option value="263">Unusual node</option>
               <option value="391">Rare node</option>
             </select>
-            <span class="node-id" id="node-id">BG–107</span>
+            <div class="bench-serial">
+              <span class="green-moon" aria-hidden="true">Bench</span>
+              <span class="node-id" id="node-id">BG–107</span>
+            </div>
           </div>
           <div class="board-slot">
             <div class="work-surface">
@@ -211,6 +218,7 @@
       <div class="sheet-heading rule-heading">
         <div>
           <p class="eyebrow">Green Moon prospecting</p>
+          <p class="green-moon guide-script" aria-hidden="true">Guide</p>
           <h2 id="guide-title">Field guide</h2>
         </div>
         <form method="dialog"><button type="submit" class="reset-button">Close</button></form>
