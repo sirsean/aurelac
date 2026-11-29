@@ -51,7 +51,7 @@ The generated WebP illustrations live in [public/art](public/art). Each husk is 
 
 The guide uses the nest cutaway and broad husk. The appraisal uses the case line drawing and renders the actual pearl from the run, including its color, inclusions, and surface damage.
 
-The original Green Moon Regular OTF by Jay Lucien supplies the wordmark, guide lettering, and stamps. Barlow keeps titles, controls, and game numbers readable. The fonts and the Barlow license are bundled in [public/fonts](public/fonts). [Green Moon art direction](https://chatgpt.com/space/page_963f32e48dd08191b1b68d933026e251)
+The original Green Moon Regular OTF by Jay Lucien supplies the A in the masthead mark, guide lettering, and stamps. The mark is a generated print design with the font glyph rasterized over the red disc. The browser-tab versions are 16 px and 32 px PNGs of the same mark. Barlow keeps titles, controls, and game numbers readable. The fonts and the Barlow license are bundled in [public/fonts](public/fonts). [Green Moon art direction](https://chatgpt.com/space/page_963f32e48dd08191b1b68d933026e251)
 
 The canvas fits the space between the specimen selector and tool dock. The dock reserves the finishing row for all stages and moves alongside the board on short, wide screens. The pearl reveal is a presentation transition. Saves resume directly at the prep bench after the final blister, and reduced motion uses the same immediate handoff.
 
