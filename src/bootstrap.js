@@ -3,7 +3,9 @@ import './career/career.css';
 import './career/contracts.css';
 import './career/slingback.css';
 import { updateSlingbackGauge } from './career/slingback-view.js';
+import { slingbackView } from './career/slingback.js';
 import { openCareerStore } from './career/store.js';
+import { createFeedback, createFeedbackSettings } from './feedback.js';
 
 const params = new URLSearchParams(location.search);
 const store = await openCareerStore();
@@ -26,18 +28,17 @@ retry.addEventListener('click', async () => {
 showSaveStatus();
 
 const mode = params.get('bench');
-const practice = mode === 'practice' || params.has('playtest');
-const legacy = mode === 'legacy' && store.state.legacy;
-const career = mode === 'career' && store.state.activity?.working;
-if (practice || legacy || career) {
-  const { startBench } = await import('./main.js');
-  startBench({ store, mode: career ? 'career' : legacy ? 'legacy' : 'practice' });
-} else {
-  if (mode === 'career' && !store.state.activity && store.state.receipts.length) params.set('view', 'receipt');
+const view = slingbackView(store.state, params.get('view'));
+const inFlight = view === 'drop' || view === 'ascent';
+const practice = !inFlight && (mode === 'practice' || params.has('playtest'));
+const career = !inFlight && mode === 'career' && store.state.slingback?.run && store.state.activity?.working;
+const settings = createFeedbackSettings(store.state.settings);
+const effects = createFeedback(settings);
+
+async function openCareer() {
   const { startCareerUI } = await import('./career/ui.js');
-  startCareerUI(store, params);
+  startCareerUI(store, params, effects, settings);
   const guide = document.querySelector('#guide');
-  const settings = { ...store.state.settings };
   document.querySelector('#open-guide').addEventListener('click', () => guide.showModal());
   document.querySelector('#haptics-option').hidden = !navigator.vibrate;
   for (const name of ['sound', 'haptics']) {
@@ -45,11 +46,22 @@ if (practice || legacy || career) {
     control.checked = settings[name];
     control.addEventListener('change', () => {
       try {
-        store.dispatch({ type: 'preferences', name, value: control.checked });
         settings[name] = control.checked;
+        if (name === 'sound') effects.activate();
+        store.dispatch({ type: 'preferences', name, value: control.checked });
       } catch {
-        control.checked = settings[name];
+        control.checked = settings[name] = store.state.settings[name];
       }
     });
   }
+}
+
+if (practice || career) {
+  const { startBench } = await import('./main.js');
+  startBench({ store, mode: career ? 'career' : 'practice', effects, settings, onAscent: openCareer });
+} else {
+  if (!inFlight && mode === 'career' && store.state.slingback?.run && !store.state.activity && store.state.receipts.length) {
+    params.set('view', 'receipt');
+  }
+  await openCareer();
 }

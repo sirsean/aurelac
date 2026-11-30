@@ -50,10 +50,6 @@ export function goalCard(state, receipt) {
 export function portView(state) {
   const recent = state.receipts.at(-1);
   const mission = state.slingback?.run;
-  const notices = state.legacy
-    ? shelf('Saved harvest', `<p>Your earlier work is still on the bench. Finish it to file the pearl in your collection.</p>
-      ${actions(button('Resume saved harvest', 'legacy', { primary: true }) + button('Leave saved harvest', 'leave-legacy'))}`)
-    : '';
   const nav = [
     ['Solo', 'solo', 'Choose ground, pack a case, and work for your own account.'],
     ['Contracts', 'contracts', 'Take harvest shifts or survey new ground for the port’s fixers.'],
@@ -68,11 +64,11 @@ export function portView(state) {
     <div class="port-spread">
       <figure class="port-illustration"><img src="${art('port')}" alt="Field station and cargo platform at Bakhroma Green"><figcaption>Bakhroma Green port</figcaption></figure>
       <div class="port-desks">
-        ${nav.map(([title, id, description]) => `<button type="button" class="port-desk" data-act="view" data-value="${id}" ${state.legacy && !['collection'].includes(id) ? 'disabled' : ''}>
+        ${nav.map(([title, id, description]) => `<button type="button" class="port-desk" data-act="view" data-value="${id}">
           <span class="desk-rule" aria-hidden="true"></span><span><strong>${e(title)}</strong><span>${e(description)}</span></span><svg viewBox="0 0 20 20" width="15" height="15" fill="none" aria-hidden="true"><path d="M4 15 15 4m-8 0h8v8"/></svg>
         </button>`).join('')}
       </div>
-    </div>${notices}${goalCard(state)}
+    </div>${goalCard(state)}
     ${recent ? actions(button('Last receipt', 'view', { value: 'receipt' })) : ''}`;
 }
 

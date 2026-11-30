@@ -4,7 +4,6 @@ import { pearlKindName } from './pearls.js';
 import { MANIFESTS, rankedSlings, remainingWindow, SLINGBACK_BUDGET } from './slingback.js';
 
 const shipArt = '/art/slingback-freighter.webp';
-const podArt = '/art/slingback-pod.webp';
 const heading = (title, note, nav = '') => `<header class="career-heading rule-heading">
   <div><p class="eyebrow">${note}</p><h1>${title}</h1></div>${nav}</header>`;
 const nav = (label, value) => button(label, 'view', { value });
@@ -37,7 +36,6 @@ export function updateSlingbackGauge(container, state) {
 
 export function freighterView(state) {
   const hasLog = Boolean(state.slingback?.log?.length);
-  const disabled = Boolean(state.activity || state.legacy);
   return `${heading('Central–BG Line', 'Freighter · Inbound to Bakhroma Green', nav('Flight log', 'logbook'))}
     <div class="freighter-arrival">
       <figure class="freighter-art"><img src="${shipArt}" width="1440" height="600"
@@ -51,24 +49,28 @@ export function freighterView(state) {
     <section class="freight-manifests"><h2>Sign a manifest</h2>
       <div class="career-columns">${Object.entries(MANIFESTS).map(([id, manifest]) => `<article class="career-card freight-manifest">
         <h3>${e(manifest.name)}</h3><p>${e(manifest.terms)}</p>
-        ${button('Sign and detach', 'start-slingback', { value: id, primary: true, disabled, extra: `aria-label="Sign ${e(manifest.name)} and detach"` })}
+        ${button('Sign and detach', 'start-slingback', { value: id, primary: true, extra: `aria-label="Sign ${e(manifest.name)} and detach"` })}
       </article>`).join('')}</div>
     </section>
-    <div class="career-actions">${nav(disabled ? 'Resume open career' : 'Open career', 'port')}
-      ${button('Practice bench', 'practice')}</div>`;
+    <div class="career-actions">${button('Practice bench', 'practice')}</div>`;
 }
 
-export function transitView(state, ascent) {
+export function transitView(ascent) {
   const name = ascent ? 'Slingback' : 'Drop to the Green';
   return `${heading(name, ascent ? 'Central–BG dispatch · Latch queue' : 'Parcel-class drop pod · Released')}
-    <figure class="freighter-art slingback-transit" data-flight="${ascent ? 'ascent' : 'drop'}">
-      <img src="${podArt}" width="1440" height="600" alt="The parcel pod on the edge of Bakhroma Green’s atmosphere">
+    <figure class="pod-flight" data-flight="${ascent ? 'ascent' : 'drop'}">
+      <div class="pod-window" aria-hidden="true">
+        <img class="pod-moon" src="/art/pod-moon.webp" alt="">
+        <img class="pod-ground" src="/art/pod-landing.webp" alt="">
+        <div class="pod-haze"></div>
+        <img class="pod-frame" src="/art/pod-cockpit.webp" alt="">
+      </div>
+      <figcaption class="flight-signal">
+        <p role="status">${ascent ? 'Ground clamps free. Stand by for lift.' : 'Freighter release confirmed. Stand by for entry.'}</p>
+        <button type="button" class="career-button" data-pod-audio hidden>Enable cabin audio</button>
+      </figcaption>
     </figure>
-    <section class="career-card flight-signal" aria-live="polite">
-      <p>${ascent ? 'Pod up. Hold your place in the latch queue.' : 'Release confirmed. Keep the filters sealed until touchdown.'}</p>
-      ${button(ascent ? 'Latch and file manifest' : 'Open the hatch', ascent ? 'dock-slingback' : 'view',
-        { value: ascent ? state.slingback.arrival : 'port', primary: true })}
-    </section>`;
+    `;
 }
 
 export function logbookView(state) {

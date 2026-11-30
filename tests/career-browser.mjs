@@ -4,11 +4,12 @@ import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { BOARD, layoutFor, between, point } from '../src/geometry.js';
 import { CASE_CENTER, PEARL_CENTER, blisterFold } from '../src/harvest.js';
-import { applyCareer, createCareer, emptyStock } from '../src/career/model.js';
+import { applyCareer, emptyStock } from '../src/career/model.js';
 import { eligibleForOrder, orderTotal } from '../src/career/economy.js';
 import { CAREER_KEY } from '../src/career/store.js';
 import { peelHandle, peelFront } from '../src/specimen.js';
 import { harvestWithGestures, lastContact } from './fixtures/career-harvest.mjs';
+import { landedSlingback } from './fixtures/landed-slingback.mjs';
 
 const url = process.env.AURELAC_TEST_URL ?? 'http://127.0.0.1:3000';
 const browser = await chromium.launch({
@@ -132,7 +133,7 @@ async function checkMatureCareer() {
   const step = (save, type, fields = {}) => applyCareer(save, { type, ...fields }, 0);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
-    let state = createCareer(11805);
+    let state = landedSlingback(11805);
     state.wallet = 500;
     state.soloTrips = 1;
     for (let capacity = 2; capacity <= 6; capacity++) state = step(state, 'buyCase', { capacity });
@@ -208,7 +209,7 @@ async function checkStorageFailure() {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
     const owner = await context.newPage();
-    const snapshot = createCareer(33);
+    const snapshot = landedSlingback(33);
     snapshot.wallet = 8;
     await context.addInitScript(({ key, snapshot }) => {
       if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(snapshot));
@@ -249,7 +250,7 @@ async function checkTripReview() {
   const context = await browser.newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
   const step = (save, type, fields = {}) => applyCareer(save, { type, ...fields }, 0);
   try {
-    const start = createCareer(6);
+    const start = landedSlingback(6);
     start.wallet = 35;
     start.capacity = 2;
     start.soloTrips = 1;
@@ -327,7 +328,7 @@ async function checkTripReview() {
 async function checkShortTetherArt() {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
-    let state = createCareer(0);
+    let state = landedSlingback(0);
     state.wallet = 12;
     state = applyCareer(state, { type: 'depart', route: 'flats' }, 0);
     state = applyCareer(state, { type: 'search', cell: 1 }, 0);
@@ -355,7 +356,7 @@ try {
   await checkShortTetherArt();
   await page.addInitScript(({ key, snapshot }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(snapshot));
-  }, { key: CAREER_KEY, snapshot: createCareer(11805) });
+  }, { key: CAREER_KEY, snapshot: landedSlingback(11805) });
   await page.goto(new URL('?view=port', url).href);
   await page.getByRole('heading', { name: 'Prospecting port' }).waitFor();
   await screenshot('port');

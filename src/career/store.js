@@ -1,5 +1,5 @@
 import { collectedPearls, loadWorkbench } from '../save.js';
-import { createCareer, applyCareer, CAREER_VERSION, restoreHuntingFields } from './model.js';
+import { createCareer, applyGameAction, CAREER_VERSION, restoreHuntingFields } from './model.js';
 import { offerFor } from './economy.js';
 import { SUPPLY_KITS } from './content.js';
 
@@ -108,7 +108,7 @@ export async function openCareerStore() {
       changed();
       throw new Error(problem);
     }
-    const next = applyCareer(state, action, now);
+    const next = applyGameAction(state, action, now);
     if (next === state) return state;
     try {
       storage.setItem(CAREER_KEY, JSON.stringify(next));

@@ -1,12 +1,34 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyCareer, createCareer } from '../src/career/model.js';
-import { extractionUnits, rankedSlings, remainingWindow, SLINGBACK_BUDGET } from '../src/career/slingback.js';
+import { applyCareer, applyGameAction, createCareer } from '../src/career/model.js';
+import { extractionUnits, rankedSlings, remainingWindow, slingbackView, SLINGBACK_BUDGET } from '../src/career/slingback.js';
 import { readCareer } from '../src/career/store.js';
 import { harvestWithGestures } from './fixtures/career-harvest.mjs';
 
 const act = (state, type, fields = {}, now = 10) => applyCareer(state, { type, ...fields }, now);
-const drop = (state = createCareer(57), manifest = 'cargo') => act(state, 'startSlingback', { manifest, seed: 57 });
+const drop = (state = createCareer(57), manifest = 'cargo') => {
+  const started = act(state, 'startSlingback', { manifest, seed: 57 });
+  return act(started, 'landSlingback', { id: started.slingback.run.id });
+};
+
+test('archived career and in-flight pods cannot take surface actions', () => {
+  const old = act(createCareer(57), 'depart', { route: 'local' });
+  const depart = { type: 'depart', route: 'local' };
+  assert.equal(slingbackView(old, 'field'), 'freighter');
+  assert.throws(() => applyGameAction(old, { type: 'search' }), /Sign a manifest/);
+  const started = applyGameAction(old, { type: 'startSlingback', manifest: 'cargo', seed: 57 });
+  assert.equal(slingbackView(started, 'port'), 'drop');
+  assert.throws(() => applyGameAction(started, depart), /touch down/);
+  assert.throws(() => applyGameAction(started, { type: 'landSlingback', id: 2 }), /already landed/);
+  const landed = applyGameAction(started, { type: 'landSlingback', id: 1 });
+  assert.equal(remainingWindow(landed), 200);
+  const lifted = applyGameAction(landed, { type: 'boardPod' });
+  assert.equal(slingbackView(lifted, 'port'), 'ascent');
+  assert.deepEqual(lifted.activity, old.activity);
+  assert.throws(() => applyGameAction(lifted, { type: 'beginLift' }), /Latch the pod/);
+  const docked = applyGameAction(lifted, { type: 'dockSlingback', id: 1 });
+  assert.equal(slingbackView(docked, 'port'), 'freighter');
+});
 const search = (state) => act(act(state, 'depart', { route: 'local' }), 'search', { cell: 0 });
 const restore = (state) => readCareer({ getItem: () => JSON.stringify(state) });
 

@@ -501,6 +501,7 @@ function career(index) {
     const manifests = { bulk: 'cargo', orders: 'trade', collector: 'collection', crew: 'crew',
       mixed: ['cargo', 'trade', 'collection', 'crew'][sampleIndex % 4] };
     action(run, 'startSlingback', { manifest: manifests[profile], seed });
+    action(run, 'landSlingback', { id: run.state.slingback.run.id });
   }
   for (let index = 0; index < horizon; index++) {
     run.clock += index ? 7 : 13;

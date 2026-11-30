@@ -442,8 +442,6 @@ function launchIfWindowClosed(state) {
 
 const actions = {
   startSlingback(state, { manifest, seed }) {
-    port(state);
-    checkTallyRoom(state);
     requireRule(!state.slingback?.run && !state.slingback?.arrival, 'Finish the current passage before making another drop.');
     requireRule(valid(MANIFESTS, manifest), 'Choose a freight manifest.');
     requireRule(seed === undefined || Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff, 'Invalid passage seed.');
@@ -452,6 +450,12 @@ const actions = {
     const passageSeed = seed ?? (parked.rng ^ Math.imul(serial, 0x9e3779b9)) >>> 0;
     replaceCareer(state, { ...createCareer(passageSeed), settings: parked.settings, revision: parked.revision,
       slingback: { serial, log: slingback?.log ?? [], parked, run: newSlingback(serial, manifest, passageSeed) } });
+  },
+
+  landSlingback(state, { id }) {
+    const run = state.slingback?.run;
+    requireRule(run?.inbound && run.id === id, 'That pod has already landed.');
+    delete run.inbound;
   },
 
   boardPod(state) {
@@ -799,13 +803,15 @@ const actions = {
 
 export function applyCareer(state, action, now = Date.now()) {
   requireRule(valid(actions, action.type), 'Unknown career action.');
+  requireRule(!state.slingback?.run?.inbound || ['landSlingback', 'preferences'].includes(action.type),
+    'Wait for the pod to touch down first.');
+  requireRule(!state.slingback?.arrival || ['dockSlingback', 'preferences'].includes(action.type),
+    'Latch the pod and file your manifest first.');
   if (action.type === 'tick' && !(state.activity?.kind === 'crew' && state.activity.endAt
     && !state.activity.working && now >= state.activity.endAt)) return state;
   const working = state.activity?.working;
   if (action.type === 'dose' && working && working.encounter.id === action.id
     && working.applications?.includes(action.application)) return state;
-  requireRule(!state.slingback?.arrival || ['dockSlingback', 'preferences'].includes(action.type),
-    'Latch the pod and file your manifest first.');
   const charge = missionCharge(state, action);
   if (charge) {
     const [kind, units] = charge;
@@ -825,4 +831,10 @@ export function applyCareer(state, action, now = Date.now()) {
   }
   next.revision++;
   return next;
+}
+
+export function applyGameAction(state, action, now) {
+  requireRule(state.slingback?.run || state.slingback?.arrival || ['startSlingback', 'preferences'].includes(action.type),
+    'Sign a manifest on the freighter before you go to work.');
+  return applyCareer(state, action, now);
 }

@@ -17,8 +17,15 @@ export const MANIFESTS = {
 };
 
 export function newSlingback(id, manifest, seed) {
-  return { id, manifest, seed, costs: { passage: 0, scan: 0, harvest: 0, lift: 0, standby: 0 },
+  return { id, manifest, seed, inbound: true, costs: { passage: 0, scan: 0, harvest: 0, lift: 0, standby: 0 },
     orders: [], gearInvestment: 0, chemicalSpend: 0 };
+}
+
+export function slingbackView(state, requested) {
+  if (state.slingback?.arrival) return 'ascent';
+  if (state.slingback?.run?.inbound) return 'drop';
+  if (!state.slingback?.run) return ['logbook', 'recap'].includes(requested) ? requested : 'freighter';
+  return ['freighter', 'logbook', 'recap', 'drop', 'ascent'].includes(requested) ? 'port' : requested || 'port';
 }
 
 export function remainingWindow(state) {

@@ -17,7 +17,7 @@ While the dev or preview server is running, use `npm run test:browser` to exerci
 
 ## Play the career
 
-The opening freighter offers four **Slingback** manifests. Sign one to start a fresh drop with a 200-unit pickup window. The pickup lamps advance as you book passage, scan, or commit a specimen. The second pass takes your pod back to Central and files your score in the ship’s local flight log. **Open career** takes you to the persistent port career. Slingbacks park that career until the pod returns.
+The opening freighter offers four **Slingback** manifests. Sign one and ride the drop pod to Bakhroma Green to start a fresh expedition with a 200-unit pickup window. The pickup lamps advance as you book passage, scan, or commit a specimen. The second pass takes your pod back to Central and files your score in the ship’s local flight log. The freighter also has a practice bench with separate saves and no expedition rewards.
 
 The original calibration is recorded in [slingback-time-units.csv](docs/slingback-time-units.csv). Run `npm run test:slingback-browser` to exercise detachment, the pickup lamps, launch, and the flight log through the touch UI.
 

@@ -16,6 +16,10 @@ const cues = {
   scan: { duration: 0.21, frequency: 1320, tail: 1960, gain: 0.10, vibration: 10, accent: true, pitch: 710 },
   'lift-spot': { duration: 0.14, frequency: 940, tail: 630, gain: 0.12, vibration: 12, pitch: 284 },
   'lift-caught': { duration: 0.44, frequency: 820, tail: 220, gain: 0.20, vibration: [28, 25, 42], accent: true, pitch: 132 },
+  'pod-release': { duration: 0.42, frequency: 1180, tail: 270, gain: 0.16, vibration: 22, accent: true, pitch: 96 },
+  'pod-ignition': { duration: 0.84, frequency: 470, tail: 145, gain: 0.28, vibration: [30, 35, 50], accent: true, pitch: 76 },
+  'pod-rattle': { duration: 0.18, frequency: 1290, tail: 560, gain: 0.11, vibration: 16, accent: true },
+  'pod-impact': { duration: 0.57, frequency: 400, tail: 105, gain: 0.29, vibration: [48, 40, 38], accent: true, pitch: 60 },
 };
 const longestCue = Math.max(...Object.values(cues).map(({ duration }) => duration));
 
@@ -85,5 +89,48 @@ export function createFeedback(settings) {
     }
   }
 
-  return { activate, play };
+  function cabin() {
+    if (!settings.sound || !audio || !noise) return;
+    const source = audio.createBufferSource();
+    const wind = audio.createBiquadFilter();
+    const engine = audio.createOscillator();
+    const engineLevel = audio.createGain();
+    const output = audio.createGain();
+    source.buffer = noise;
+    source.loop = true;
+    wind.type = 'lowpass';
+    wind.Q.value = 0.8;
+    engine.type = 'triangle';
+    engineLevel.gain.value = 0.29;
+    output.gain.value = 0;
+    source.connect(wind).connect(output);
+    engine.connect(engineLevel).connect(output).connect(audio.destination);
+    source.start();
+    engine.start();
+    let lastUpdate = -Infinity;
+
+    return {
+      load(pressure, elapsed) {
+        if (elapsed - lastUpdate < 0.07) return;
+        lastUpdate = elapsed;
+        const time = audio.currentTime;
+        output.gain.setTargetAtTime(settings.sound ? 0.045 + pressure * 0.23 : 0, time, 0.065);
+        wind.frequency.setTargetAtTime(130 + pressure * 1590, time, 0.085);
+        engine.frequency.setTargetAtTime(42 + pressure * 39 + Math.sin(elapsed * 14) * 3, time, 0.045);
+      },
+      quiet() {
+        lastUpdate = -Infinity;
+        output.gain.setTargetAtTime(0, audio.currentTime, 0.035);
+      },
+      stop() {
+        const time = audio.currentTime;
+        output.gain.cancelScheduledValues(time);
+        output.gain.setTargetAtTime(0, time, 0.035);
+        source.stop(time + 0.2);
+        engine.stop(time + 0.2);
+      },
+    };
+  }
+
+  return { activate, play, cabin };
 }

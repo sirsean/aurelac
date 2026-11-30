@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
-import { createCareer, applyCareer } from '../src/career/model.js';
+import { applyCareer } from '../src/career/model.js';
 import { muster } from '../src/career/contracts.js';
 import { liftPocket, liftTray, LIFT_WIDTH, LIFT_HEIGHT } from '../src/career/lift.js';
 import { CAREER_KEY } from '../src/career/store.js';
 import { visibleCandidates } from '../src/career/survey.js';
 import { harvestWithGestures } from './fixtures/career-harvest.mjs';
+import { landedSlingback } from './fixtures/landed-slingback.mjs';
 
 const url = process.env.AURELAC_TEST_URL ?? 'http://127.0.0.1:3000';
 const browser = await chromium.launch({
@@ -33,7 +34,7 @@ async function screenshot(name) {
 }
 
 async function testSurvey() {
-  const fresh = createCareer(57);
+  const fresh = landedSlingback(57);
   await open(fresh, 'contracts');
   await page.getByRole('heading', { name: 'Contracts' }).waitFor();
   assert.equal(await page.locator('.fixer-board article').count(), 5);
@@ -65,7 +66,7 @@ async function testSurvey() {
 
 function earnedCharter() {
   for (let seed = 0; seed < 40; seed++) {
-    let state = createCareer(seed);
+    let state = landedSlingback(seed);
     state.reputation = 75;
     state.crewBoard = muster(state);
     if (!state.crewBoard.posted.includes('crown')) continue;

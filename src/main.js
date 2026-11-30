@@ -8,21 +8,22 @@ import { COMMON_NODE, nodeCode, nodeFor } from './nodes.js';
 import { beginSharpening, bladeDrag, createBlade, sharpenBlade } from './blade.js';
 import { loadWorkbench, restoreWorkbench, saveWorkbench } from './save.js';
 import { createRenderer, PEARL_REVEAL_DURATION } from './render.js';
-import { createFeedback, createFeedbackSettings } from './feedback.js';
 import { createAppraisalView } from './appraisal-view.js';
 import { createCollection } from './collection.js';
 import { CHEMICALS, CONDITIONS, GRADES } from './career/content.js';
 import { gradeOf, offerFor } from './career/economy.js';
 import { acceptsDelivery } from './career/contracts.js';
 
-export function startBench({ store, mode }) {
+export function startBench({ store, mode, effects, settings, onAscent }) {
   const params = new URLSearchParams(location.search);
   const playtest = params.get('playtest');
   const catchDrill = playtest === 'catch';
   const debug = params.get('debug') === '1';
   if (['starter', 'intact', 'catch'].includes(playtest)) document.documentElement.classList.add('playtest');
 
-  document.querySelector('.workbench').hidden = false;
+  const workbench = document.querySelector('.workbench');
+  workbench.hidden = false;
+  const controls = new AbortController();
   const port = document.querySelector('#open-port');
   port.hidden = false;
   const career = mode === 'career';
@@ -37,7 +38,7 @@ export function startBench({ store, mode }) {
   if (!practice) {
     reset.textContent = 'Leave bench';
     document.querySelector('#node-select').hidden = true;
-    document.querySelector('.bench-heading .eyebrow').textContent = activity?.terms.name ?? 'Saved harvest';
+    document.querySelector('.bench-heading .eyebrow').textContent = activity.terms.name;
   }
   if (career || drill) {
     document.body.dataset.careerBench = '';
@@ -76,9 +77,6 @@ export function startBench({ store, mode }) {
     collection.redrawArt();
     requestRender();
   } });
-  const settings = createFeedbackSettings(store.state.settings);
-  const effects = createFeedback(settings);
-
   let specimen = createSpecimen();
   let harvest = createHarvest();
   let blade = createBlade();
@@ -207,6 +205,7 @@ export function startBench({ store, mode }) {
   }
 
   function requestRender() {
+    if (workbench.hidden) return;
     clearTimeout(dryingTimer);
     dryingTimer = null;
     frame ??= requestAnimationFrame(render);
@@ -342,7 +341,7 @@ export function startBench({ store, mode }) {
     if (!runId) return;
     const bench = benchSnapshot();
     if (practice) saveWorkbench(storage, bench, bench.clock, bench.wall);
-    else if (!harvest.appraisal) commit({ type: career ? 'saveBench' : 'saveLegacy', id: runId, bench });
+    else if (!harvest.appraisal) commit({ type: 'saveBench', id: runId, bench });
   }
 
   function finishGesture() {
@@ -560,7 +559,8 @@ export function startBench({ store, mode }) {
   function leaveBench() {
     finishGesture();
     if (!practice && store.problem) return;
-    location.assign(career ? (store.state.activity ? '?view=field' : '?view=receipt') : '?view=port');
+    if (ascentScheduled) return;
+    location.assign(store.state.slingback?.run ? (store.state.activity ? '?view=field' : '?view=receipt') : '?view=freighter');
   }
   reset.addEventListener('click', () => {
     if (practice) startNode(specimen.seed);
@@ -607,7 +607,7 @@ export function startBench({ store, mode }) {
     const appraisal = storeHarvest(harvest);
     if (!appraisal) return;
     harvest.light = !harvest.rupture;
-    if (!practice) commit({ type: career ? 'finish' : 'finishLegacy', id: runId, bench: benchSnapshot() });
+    if (!practice) commit({ type: 'finish', id: runId, bench: benchSnapshot() });
     showAppraisal(appraisal);
     appraisalHeading.focus();
     persist();
@@ -616,11 +616,11 @@ export function startBench({ store, mode }) {
   document.querySelector('#open-collection').addEventListener('click', () => {
     finishGesture();
     collection.show(Object.values(store.state.pearls).filter(({ status }) => status === 'kept').reverse());
-  });
+  }, { signal: controls.signal });
   document.querySelector('#open-guide').addEventListener('click', () => {
     finishGesture();
     guide.showModal();
-  });
+  }, { signal: controls.signal });
 
   new ResizeObserver(([entry]) => {
     if (!entry.contentRect.width) return;
@@ -635,7 +635,7 @@ export function startBench({ store, mode }) {
   }).observe(canvas);
 
   const saved = practice ? loadWorkbench(storage, performance.now())
-    : restoreWorkbench(structuredClone(career ? activity.working.bench : store.state.legacy), performance.now());
+    : restoreWorkbench(structuredClone(activity.working.bench), performance.now());
   if (saved) {
     ({ id: runId, specimen, harvest, blade } = saved);
     Object.assign(settings, saved.settings);
@@ -657,17 +657,27 @@ export function startBench({ store, mode }) {
       else input.checked = settings[name];
       if (name === 'sound') effects.activate();
       if (practice) persist();
-    });
+    }, { signal: controls.signal });
   }
   document.querySelector('#haptics-option').hidden = !navigator.vibrate;
-  if (career) setInterval(drawMargin, 250);
+  const marginTimer = career && setInterval(drawMargin, 250);
   let ascentScheduled = false;
-  if (!practice) store.subscribe(() => {
+  const unsubscribe = career && store.subscribe(() => {
     updateTool();
-    if (career && !ascentScheduled && store.state.slingback?.arrival) {
+    if (!ascentScheduled && store.state.slingback?.arrival) {
       ascentScheduled = true;
       effects.play('horn');
-      setTimeout(() => location.assign('?view=ascent'), 950);
+      setTimeout(() => {
+        unsubscribe();
+        controls.abort();
+        clearInterval(marginTimer);
+        cancelAnimationFrame(frame);
+        clearTimeout(dryingTimer);
+        workbench.hidden = true;
+        port.hidden = true;
+        delete document.body.dataset.careerBench;
+        onAscent();
+      }, 950);
     }
   });
 }
