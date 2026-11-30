@@ -13,6 +13,7 @@ import { createAppraisalView } from './appraisal-view.js';
 import { createCollection } from './collection.js';
 import { CHEMICALS, CONDITIONS, GRADES } from './career/content.js';
 import { gradeOf, offerFor } from './career/economy.js';
+import { acceptsDelivery } from './career/contracts.js';
 
 export function startBench({ store, mode }) {
   const params = new URLSearchParams(location.search);
@@ -584,8 +585,12 @@ export function startBench({ store, mode }) {
     appraisalView.show(harvest.intrinsic, { ...appraisal, surface: appraisal.surface ?? pearlSurface(harvest) });
     if (activity?.kind === 'solo') appraisalTerms.textContent = appraisal.outcome === 'Ruined'
       ? 'Case slot remains empty.' : `Dealer value · ${offerFor(appraisal)} coins`;
-    else if (activity?.kind === 'crew') appraisalTerms.textContent = appraisal.outcome === 'Ruined'
-      ? 'Loss recorded for the crew.' : `Delivered to ${activity.terms.name} · ${gradeOf(appraisal)} condition`;
+    else if (activity?.kind === 'crew') {
+      const grade = gradeOf(appraisal);
+      appraisalTerms.textContent = grade === 'ruined' ? 'Loss recorded for the crew.'
+        : acceptsDelivery(activity.terms, grade) ? `Delivered to ${activity.terms.name} · ${grade} condition`
+          : `${grade} condition · below the crew’s delivery standard`;
+    }
   }
 
   function showAppraisal(appraisal) {

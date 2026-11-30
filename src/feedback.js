@@ -14,6 +14,8 @@ const cues = {
   horn: { duration: 0.76, frequency: 640, tail: 420, gain: 0.21, vibration: [65, 70, 70], accent: true, pitch: 228 },
   sale: { duration: 0.23, frequency: 2460, tail: 1610, gain: 0.13, vibration: 13, accent: true, pitch: 560 },
   scan: { duration: 0.21, frequency: 1320, tail: 1960, gain: 0.10, vibration: 10, accent: true, pitch: 710 },
+  'lift-spot': { duration: 0.14, frequency: 940, tail: 630, gain: 0.12, vibration: 12, pitch: 284 },
+  'lift-caught': { duration: 0.44, frequency: 820, tail: 220, gain: 0.20, vibration: [28, 25, 42], accent: true, pitch: 132 },
 };
 const longestCue = Math.max(...Object.values(cues).map(({ duration }) => duration));
 

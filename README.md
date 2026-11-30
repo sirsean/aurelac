@@ -1,6 +1,6 @@
 # Aurelac
 
-A prospecting career set on Bakhroma Green. Start at port, choose ground or book a shift, and extract **root pearls** on the overhead harvest bench. Sell or retain solo finds, build a kit, and earn invitations through crew deliveries. Practice has its own bench and tool state.
+A prospecting career set on Bakhroma Green. Start at port, choose ground or book a shift, and extract **root pearls** on the overhead harvest bench. Sell or retain finds, build a kit, and earn invitations through crew work. Practice has its own bench and tool state.
 
 ## Run the bench
 
@@ -17,7 +17,9 @@ While the dev or preview server is running, use `npm run test:browser` to exerci
 
 ## Play the career
 
-From port, choose **Solo**, **Local Ground**, and **Depart**. Search, inspect the first node, then harvest and pack the pearl. Review the return receipt and take the haul to the dealer. The first pristine broad pearl can fund the second case slot. Choose **Contracts** for a timed shift using crew supplies. The shift receipt shows payment and the change in standing. Saved expeditions, foreman receipts, dealer orders, and discoveries remain available on this browser.
+From port, choose **Solo**, **Local Ground**, and **Depart**. Search, inspect the first node, then harvest and pack the pearl. Review the return receipt and take the haul to the dealer. The first pristine broad pearl can fund the second case slot.
+
+The **Contracts** board rotates on return from solo and crew work. Harvest fixers issue supplies and set terms for volume, clarity, or rarity. Survey fixers provide a resonator and pay for the traces you report. A harvest receipt lists the haul and any patron’s share you earned. Before your next outing you may try once to slip a pearl past the tally lamps. Rehearsals carry no stake. A real attempt gives up an open patron’s offer, and getting caught costs more standing than the shift earned.
 
 The passage chart covers five destinations. Local Ground uses a 3 × 3 grid, Root Flats and Deep Folds use 4 × 4 grids, and the chartered grounds use 5 × 5 grids. Vermilion Shelf opens at 10 standing and Blackridge at 24. Root beds improve detection and ridges favor rare echoes. A cell adds two bands of wear whenever it is scanned, up to four. Each four scans on other grounds remove one band. The Outfitter's resonators improve detection and can reveal two or three candidates from one scan.
 
@@ -27,11 +29,11 @@ The starter supply kit holds 4 doses of each chemical. Buy kits for 8, 12, or 18
 
 The version 2 career snapshot is under `aurelac.career.v2`. On first load it imports the previous bench's owned pearls, settings, blade wear, and any unfinished specimen. Original keys are preserved. An unfinished old specimen can be completed from port. Career spending and settlement commit with their resulting gear, cargo, wallet, or standing in one snapshot. Career writes use Web Locks in current browsers. One tab holds the writer lock and every write checks the revision. Practice and the practice replay links use separate working state.
 
-Content is tuned in [src/career/content.js](src/career/content.js). Routes, conditions, nest presentations, supply grades, gear, and contracts have stable IDs. [economy.js](src/career/economy.js) covers appraisal valuation and dealer order eligibility. [model.js](src/career/model.js) owns the validated career actions, while [store.js](src/career/store.js) owns migration and atomic browser saves. The bench takes a committed encounter and returns a terminal appraisal to the career.
+Content is tuned in [src/career/content.js](src/career/content.js). Routes, conditions, nest presentations, supply grades, gear, and contracts have stable IDs. [contracts.js](src/career/contracts.js) handles posting rolls and shift compensation. [lift.js](src/career/lift.js) defines the tally game and replays the input when settling a real attempt. [economy.js](src/career/economy.js) covers appraisal valuation and dealer order eligibility. [model.js](src/career/model.js) owns the validated career actions, while [store.js](src/career/store.js) owns migration and atomic browser saves. The bench takes a committed encounter and returns a terminal appraisal to the career.
 
 The 14 pearl kinds and their values live in [pearls.js](src/career/pearls.js). [survey.js](src/career/survey.js) defines resonators, terrain, and recovery. Route pearl pools and dealer requests live in [content.js](src/career/content.js). Existing career saves retain their open order, collection, and active specimen, and start with a Hand resonator and fresh survey charts.
 
-Run `npm run test:career-browser` alongside the regular harvest regression suite. The scripted touch route takes a fresh file from port to a paid shift. `node scripts/playtest-career.mjs --story --profiles` compares matched route and loadout decisions. The [fixture deck and playtest notes](docs/career-playtest.md) contain the balance results and reproducible story. [Career implementation plan](https://chatgpt.com/space/page_ae5061c107b48191bab5a4b851f7f392)
+Run `npm run test:career-browser` alongside the regular harvest regression suite. The scripted touch route takes a fresh file from port to a paid shift. `npm run test:crew-browser` checks survey, honest shares, and winning and losing the tally game. `node scripts/playtest-career.mjs --story --profiles --contracts` compares route, loadout, and contract decisions. The [fixture deck and playtest notes](docs/career-playtest.md) contain the balance results and reproducible story. [Career implementation plan](https://chatgpt.com/space/page_ae5061c107b48191bab5a4b851f7f392)
 
 ## Code layout
 

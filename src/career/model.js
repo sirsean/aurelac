@@ -9,6 +9,10 @@ import {
 import { eligibleForOrder, GEAR, gradeOf, offerFor, orderReward, ownsGear, vacantOrderSlots } from './economy.js';
 import { pickPearlKind } from './pearls.js';
 import { SCANNERS, cellName, cellWear, markCell, scannerFor, surveyChance, surveyFamilies, terrainAt, visibleCandidates } from './survey.js';
+import { liftPenalty, muster, patronOffer, rotateCrew, shiftTotals, surveyGrades } from './contracts.js';
+import { LIFT_WINDOW, liftRadius, replayLift } from './lift.js';
+
+export { shiftTotals } from './contracts.js';
 
 export const CAREER_VERSION = 2;
 
@@ -48,6 +52,8 @@ export function restoreHuntingFields(state) {
   state.grounds ??= {};
   state.gear.scanner ??= 'hand';
   state.gear.scanners ??= ['hand'];
+  state.crewBoard ??= muster(state);
+  state.standingDebt ??= 0;
   const extra = { rng: (state.rng ^ 0x851fa638) >>> 0 };
   for (const route of Object.keys(ROUTES)) state.offers[route] ??= forecast(extra, route);
   return state;
@@ -85,12 +91,14 @@ function materialize(activity, family, guaranteed = false) {
   const amberDepth = depth === 'deep' ? 84 + Math.floor(clarityRoll * 13)
     : depth === 'pale' ? 32 + Math.floor(clarityRoll * 15) : 58 + Math.floor(clarityRoll * 20);
   const ground = ROUTES[activity.route] ?? ROUTES[activity.contract === 'jeweler' ? 'deep' : 'local'];
-  const kind = guaranteed ? 'amber' : pickPearlKind(ground.pearls[family], pattern, SCANNERS[activity.scanner]?.rare ?? 1);
+  const kind = guaranteed ? 'amber' : pickPearlKind(
+    ground.pearls[family], pattern, SCANNERS[activity.scanner]?.rare ?? 1,
+  );
   return {
     id: `${activity.id}/${++activity.sequence}`, seed, layoutSeed, pattern, family, presentation,
     condition: activity.condition, route: activity.route ?? null, contract: activity.contract ?? null,
     shell: node.shell.art, intrinsic: { ...node.pearl, kind, depth, amberDepth },
-    ...(activity.kind === 'solo' ? { cell: activity.lastCell, scanner: activity.scanner } : {}),
+    ...(activity.scanned ? { cell: activity.lastCell, scanner: activity.scanner } : {}),
     undercoatPatch: !guaranteed && undercoatRoll < 0.28 ? pattern % 11 : -1,
   };
 }
@@ -163,6 +171,13 @@ function settledGoal(state, activity) {
   return goal ? { ...goal, after: goalProgress(state, goal.rule).current } : null;
 }
 
+function changeStanding(state, delta) {
+  const repaid = Math.min(Math.max(0, delta), state.standingDebt);
+  state.standingDebt -= repaid;
+  state.reputation = clamp(state.reputation + delta - repaid, 0, 100);
+  return repaid;
+}
+
 function finishSolo(state) {
   const trip = state.activity;
   const used = trip.used;
@@ -178,39 +193,37 @@ function finishSolo(state) {
   });
   state.activity = null;
   state.offers[trip.route] = forecast(state, trip.route);
-}
-
-export function shiftTotals(terms, results) {
-  const counts = { pristine: 0, sound: 0, clouded: 0, ruined: 0 };
-  for (const result of results) counts[result.grade]++;
-  const accepted = counts.pristine + counts.sound + counts.clouded;
-  const pay = accepted * terms.pay + counts.pristine * terms.bonus;
-  const rep = Object.entries(counts).reduce((sum, [grade, count]) => sum + count * terms.rep[grade], 0);
-  return { ...counts, accepted, pay, rep };
+  rotateCrew(state);
 }
 
 function finishShift(state) {
   const shift = state.activity;
+  closeCandidates(state, shift);
   const results = shift.results;
   const totals = shiftTotals(shift.terms, results);
   const oldRep = state.reputation;
   state.wallet += totals.pay;
-  state.reputation = clamp(oldRep + totals.rep, 0, 100);
+  const standingRepaid = changeStanding(state, totals.rep);
   const standing = shift.terms.rep;
   const notable = [...results].sort((a, b) => Math.abs(standing[b.grade]) - Math.abs(standing[a.grade])
     || standing[a.grade] - standing[b.grade])[0];
   state.receipts.push({
     id: shift.id, kind: 'crew', contract: shift.contract, terms: shift.terms, seed: shift.seed,
-    totals, reputationChange: state.reputation - oldRep, results, notable: notable?.id ?? null,
+    totals, reputationChange: state.reputation - oldRep, standingRepaid, results, notable: notable?.id ?? null,
     decisions: shift.decisions, trackedGoal: settledGoal(state, shift),
+    award: patronOffer(shift.terms, results, shift.seed),
   });
   state.activity = null;
+  rotateCrew(state);
 }
 
 function updateQueue(state, now) {
   const shift = state.activity;
   if (now >= shift.endAt) finishShift(state);
-  else shift.candidate = drawNode(state, shift.terms.weights);
+  else {
+    shift.candidate = drawNode(state, shift.terms.weights);
+    shift.alternates = Array.from({ length: (shift.terms.pads ?? 1) - 1 }, () => drawNode(state, shift.terms.weights));
+  }
 }
 
 function recordSupplyNotes(discovery, activity, bench) {
@@ -246,7 +259,7 @@ function finishNode(state, bench, now) {
     };
     activity.cargo.push(id);
   } else if (activity.kind === 'crew') {
-    activity.results.push({ id, grade });
+    activity.results.push({ id, grade, family: encounter.family });
   }
   activity.working = null;
   if (activity.kind === 'crew') updateQueue(state, now);
@@ -278,6 +291,45 @@ function ownsPearl(state, id) {
   return pearl;
 }
 
+function currentSettlement(state, id) {
+  port(state);
+  const receipt = state.receipts.at(-1);
+  requireRule(receipt?.id === id && receipt.kind === 'crew' && receipt.terms.role === 'harvest',
+    'This haul has already left the tally room.');
+  return receipt;
+}
+
+function takeContractPearl(state, receipt, id, origin) {
+  const find = state.journal[id];
+  state.pearls[id] = {
+    id, seed: find.seed, origin, route: find.route, crewReceipt: receipt.id, discovery: id,
+    status: 'kept', offer: offerFor(find.appraisal), appraisal: find.appraisal,
+  };
+  find.disposition = origin === 'gift' ? 'Awarded by crew' : 'Lifted from tally';
+  if (receipt.trackedGoal?.rule.type === 'order') {
+    const goal = receipt.trackedGoal;
+    goal.after = goalProgress(state, goal.rule).current;
+  }
+}
+
+function settleLift(state, receipt, outcome) {
+  const { pearl, penalty } = receipt.lift;
+  const loss = outcome === 'caught' ? penalty : 0;
+  const owed = Math.max(0, loss - state.reputation);
+  state.reputation = Math.max(0, state.reputation - loss);
+  state.standingDebt += owed;
+  receipt.lift = { pearl, outcome, loss, owed, penalty };
+  if (outcome === 'lifted') takeContractPearl(state, receipt, pearl, 'lifted');
+  if (outcome === 'caught' && receipt.trackedGoal?.rule.type === 'crew') {
+    const goal = receipt.trackedGoal;
+    goal.after = goalProgress(state, goal.rule).current;
+  }
+}
+
+function checkTallyRoom(state) {
+  requireRule(state.receipts.at(-1)?.lift?.outcome !== 'attempting', 'Finish the attempt in the tally room.');
+}
+
 function sell(state, pearl, proceeds, status = 'sold', saleStanding = true) {
   const receipt = state.receipts.find(({ id }) => id === pearl.trip);
   const goal = receipt?.trackedGoal;
@@ -286,7 +338,7 @@ function sell(state, pearl, proceeds, status = 'sold', saleStanding = true) {
   pearl.proceeds = proceeds;
   state.wallet += proceeds;
   if (saleStanding && pearl.origin === 'solo' && ['sound', 'pristine'].includes(gradeOf(pearl.appraisal))) {
-    state.reputation = Math.min(100, state.reputation + 1);
+    changeStanding(state, 1);
   }
   const discovery = state.journal[pearl.discovery];
   if (discovery) discovery.disposition = status;
@@ -353,6 +405,7 @@ export function goalProgress(state, goal = state.goal) {
 const actions = {
   depart(state, { route, packing }) {
     port(state);
+    checkTallyRoom(state);
     requireRule(valid(ROUTES, route), 'Choose a listed route.');
     requireRule(state.reputation >= ROUTES[route].required, `This ground requires ${ROUTES[route].required} standing.`);
     const terms = structuredClone(ROUTES[route]);
@@ -372,10 +425,13 @@ const actions = {
     }
   },
 
-  search(state, { cell }) {
+  search(state, { cell }, now) {
     const trip = state.activity;
-    requireRule(trip?.kind === 'solo' && !trip.candidate && !trip.working, 'Finish this encounter before searching again.');
-    requireRule(trip.remaining > 0 && trip.cargo.length < state.capacity, 'It’s time to return to port.');
+    const scouting = trip?.terms.role === 'scout';
+    requireRule((trip?.kind === 'solo' || scouting) && !trip.candidate && !trip.working,
+      'Finish this encounter before searching again.');
+    requireRule(trip.remaining > 0 && (scouting ? now < trip.endAt : trip.cargo.length < state.capacity),
+      'It’s time to return to port.');
     const guaranteed = trip.first && trip.remaining === trip.terms.searches;
     const size = trip.terms.grid ?? ROUTES[trip.route].grid;
     const scanned = trip.scanned ??= [];
@@ -401,18 +457,31 @@ const actions = {
     trip.observation = found ? null : trip.terms.empty;
   },
 
-  pass(state, { id }) {
+  pass(state, { id }, now) {
     const trip = state.activity;
     const candidates = visibleCandidates(trip);
-    requireRule(trip?.kind === 'solo' && candidates.some((node) => node.id === id), 'That scan has already been passed.');
+    requireRule((trip?.kind === 'solo' || trip?.terms.role === 'scout' && now < trip.endAt)
+      && candidates.some((node) => node.id === id), 'That scan has already been passed.');
     trip.decisions.push(`Passed ${candidates.length} ${candidates.length === 1 ? 'nest' : 'nests'}`);
     closeCandidates(state, trip);
+  },
+
+  reportNest(state, { id }, now) {
+    const trip = state.activity;
+    const nest = visibleCandidates(trip).find((node) => node.id === id);
+    requireRule(trip?.terms.role === 'scout' && now < trip.endAt && nest, 'That echo is no longer available to report.');
+    const grade = surveyGrades[nest.family];
+    trip.results.push({ id, grade, family: nest.family });
+    trip.decisions.push(`Reported a ${grade} nest at ${cellName(trip.terms.grid, nest.cell)}`);
+    closeCandidates(state, trip, id);
+    state.journal[id].outcome = 'Reported';
   },
 
   take(state, { id }, now) {
     const activity = state.activity;
     const encounter = visibleCandidates(activity).find((node) => node.id === id);
     requireRule(encounter && !activity.working, 'That specimen is no longer on the pad.');
+    requireRule(activity.terms.role !== 'scout', 'Flag this nest for the crew and leave the shell closed.');
     requireRule(activity.kind === 'solo' ? activity.cargo.length < state.capacity : now < activity.endAt,
       activity.kind === 'solo' ? 'Your case is full.' : 'The horn has sounded.');
     activity.working = { encounter, bench: createEncounterBench(state, encounter, now), applications: [] };
@@ -475,16 +544,57 @@ const actions = {
 
   hire(state, { contract }, now) {
     port(state);
+    checkTallyRoom(state);
     requireRule(valid(CONTRACTS, contract) && state.reputation >= CONTRACTS[contract].required,
       'You haven’t earned this invitation.');
+    requireRule(state.crewBoard.posted.includes(contract), 'That crew is out. Check the board after your next run.');
     const terms = structuredClone(CONTRACTS[contract]);
     const activity = newActivity(state, 'crew');
+    const route = ROUTES[terms.route];
+    const scouting = terms.role === 'scout';
+    if (scouting) Object.assign(terms, { grid: route.grid, chance: route.chance, empty: route.empty });
     state.activity = {
-      ...activity, contract, terms, condition: 'ordinary', seed: activity.rng, endAt: now + terms.seconds * 1000,
+      ...activity, contract, route: terms.route, terms, condition: state.offers[terms.route].condition,
+      seed: activity.rng, endAt: now + terms.seconds * 1000,
       results: [], selected: { diffuser: 'standard', fazer: 'standard' },
       brief: terms.briefs[Math.floor(random(activity) * terms.briefs.length)],
+      ...(scouting ? { scanner: terms.scanner, scanned: [], remaining: route.searches } : {}),
     };
-    state.activity.candidate = drawNode(state, terms.weights);
+    if (!scouting) updateQueue(state, now);
+  },
+
+  claimCrewAward(state, { id, pearl }) {
+    const receipt = currentSettlement(state, id);
+    requireRule(receipt.award?.status === 'offered' && !receipt.lift, 'The patron’s offer is closed.');
+    if (pearl) {
+      requireRule(receipt.award.choices.includes(pearl), 'The patron hasn’t offered that pearl.');
+      takeContractPearl(state, receipt, pearl, 'gift');
+      receipt.award.pearl = pearl;
+    } else state.wallet += receipt.award.coins;
+    receipt.award.status = pearl ? 'pearl' : 'coins';
+  },
+
+  beginLift(state, { id, pearl }, now) {
+    const receipt = currentSettlement(state, id);
+    requireRule(!receipt.lift && (!receipt.award || receipt.award.status === 'offered'), 'The tally has already closed.');
+    requireRule(receipt.results.some((result) => result.id === pearl && result.grade !== 'ruined') && state.journal[pearl]?.appraisal,
+      'Choose a pearl on the tally tray.');
+    receipt.lift = {
+      pearl, outcome: 'attempting', security: receipt.terms.security, started: now,
+      seed: (receipt.seed ^ Math.imul(receipt.results.findIndex((result) => result.id === pearl) + 1, 0x99507b0d)) >>> 0,
+      radius: liftRadius(state.journal[pearl].appraisal.diameter),
+      penalty: liftPenalty(receipt),
+    };
+    if (receipt.award) receipt.award.status = 'forfeited';
+  },
+
+  endLift(state, { id, trace, ticks, abandoned }, now) {
+    const receipt = currentSettlement(state, id);
+    requireRule(receipt.lift?.outcome === 'attempting', 'The attempt has already ended.');
+    const result = abandoned || now - receipt.lift.started > LIFT_WINDOW
+      ? 'caught' : replayLift(receipt.lift, trace, ticks);
+    requireRule(result, 'The pearl is still on the tray.');
+    settleLift(state, receipt, result);
   },
 
   tick(state, _, now) {
@@ -571,10 +681,10 @@ const actions = {
     for (const [index, pearl] of pearls.entries()) sell(state, pearl,
       (premium ? pearl.offer : 0) + perPearl + (index < pool % pearls.length ? 1 : 0), 'commission', reward.coins > 0);
     const standing = state.reputation;
-    if (reward.standing) state.reputation = clamp(standing + reward.standing, 0, 100);
+    const standingRepaid = reward.standing ? changeStanding(state, reward.standing) : 0;
     if (reward.gear) grantGear(state, ...reward.gear);
     state.lastOrder = { template: order.template, ...reward,
-      ...(reward.standing ? { standing: state.reputation - standing } : {}) };
+      ...(reward.standing ? { standing: state.reputation - standing, standingRepaid } : {}) };
     replaceOrder(state, order);
   },
 
@@ -587,7 +697,7 @@ const actions = {
       const order = orderId ? state.orders.find((item) => item.id === orderId) : state.orders[0];
       requireRule(order, 'Visit the dealer to see the order.');
       state.goal = { type: 'order', order: structuredClone(order), fulfilled: false };
-    } else if (goal === 'freight' || goal === 'jeweler') {
+    } else if (valid(CONTRACTS, goal) && CONTRACTS[goal].required > 0) {
       state.goal = { type: 'crew', id: goal };
     } else if (goal === null) state.goal = null;
     else throw new CareerRuleError('Choose an available goal.');

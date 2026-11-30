@@ -1,6 +1,8 @@
 import { applyCareer, createCareer, emptyStock } from '../src/career/model.js';
-import { CASE_PRICES, GRADES, ROUTES, supplyKit } from '../src/career/content.js';
-import { gradeOf } from '../src/career/economy.js';
+import { CASE_PRICES, CONTRACTS, GRADES, ROUTES, supplyKit } from '../src/career/content.js';
+import { muster } from '../src/career/contracts.js';
+import { gradeOf, offerFor } from '../src/career/economy.js';
+import { visibleCandidates } from '../src/career/survey.js';
 import { harvestWithGestures } from '../tests/fixtures/career-harvest.mjs';
 
 const act = (state, type, fields = {}, time = 0) => applyCareer(state, { type, ...fields }, time);
@@ -152,7 +154,7 @@ function playShift(state, contract, clock, policy = 'one', ruinFirst = false) {
   const decisions = [];
   const performances = [];
   while (state.activity?.candidate && clock < end) {
-    const candidate = state.activity.candidate;
+    const candidate = bestEcho(state);
     const left = end - clock;
     if (policy === 'bank' && left < 22000) break;
     state = act(state, 'take', { id: candidate.id }, clock);
@@ -165,11 +167,82 @@ function playShift(state, contract, clock, policy = 'one', ruinFirst = false) {
     performances.push({ grade: gradeOf(result.appraisal), seconds: result.duration / 1000 });
     state = result.state;
     clock += result.duration + 1100;
-    if (policy === 'one') break;
+    if (policy === 'one' || policy === 'three' && performances.length === 3) break;
     if (ruinFirst && performances.length === 2) break;
   }
   if (state.activity) state = act(state, 'leave', {}, clock);
   return { state, receipt: state.receipts.at(-1), decisions, performances };
+}
+
+function bestEcho(state) {
+  return visibleCandidates(state.activity).sort((first, second) => second.family - first.family)[0];
+}
+
+function playSurvey(state, contract) {
+  let clock = 0;
+  state = act(state, 'hire', { contract });
+  for (let cell = 0; state.activity.remaining; cell++) {
+    state = act(state, 'search', { cell }, clock += 1400);
+    const node = bestEcho(state);
+    if (node) state = act(state, 'reportNest', { id: node.id }, clock += 1600);
+  }
+  state = act(state, 'leave', {}, clock);
+  return { state, receipt: state.receipts.at(-1), seconds: clock / 1000 };
+}
+
+function playContract(state, id) {
+  if (CONTRACTS[id].role === 'scout') return playSurvey(state, id);
+  const shift = playShift(state, id, 0, 'three');
+  return { ...shift, seconds: shift.performances.reduce((time, { seconds }) => time + seconds + 1.1, 0) };
+}
+
+if (process.argv.includes('--contracts')) {
+  const results = Object.entries(CONTRACTS).map(([id, terms]) => {
+    const runs = Array.from({ length: 36 }, (_, index) => {
+      const save = createCareer(814 + index * 12799);
+      save.reputation = terms.required;
+      save.crewBoard = muster(save);
+      if (!save.crewBoard.posted.includes(id)) save.crewBoard.posted.push(id);
+      return playContract(save, id);
+    });
+    const withShare = runs.filter(({ receipt }) => receipt.award);
+    return {
+      fixer: terms.captain,
+      pay: average(runs.map(({ receipt }) => receipt.totals.pay)),
+      standing: average(runs.map(({ receipt }) => receipt.totals.rep)),
+      seconds: average(runs.map(({ seconds }) => seconds)),
+      patronShares: withShare.length,
+      pearlOutvaluesCash: withShare.filter(({ state, receipt }) => receipt.award.choices.some((id) =>
+        offerFor(state.journal[id].appraisal) > receipt.award.coins)).length,
+    };
+  });
+  console.table(results);
+  const advancement = ['harvest', 'scout', 'mixed'].map((profile) => {
+    const runs = Array.from({ length: 12 }, (_, index) => {
+      let state = createCareer(2501 + index * 83);
+      let turns = 0;
+      let seconds = 0;
+      while (state.reputation < 75 && turns < 28) {
+        const role = profile === 'mixed' ? (turns % 2 ? 'harvest' : 'scout') : profile;
+        const [id] = state.crewBoard.posted.filter((id) => {
+          const terms = CONTRACTS[id];
+          return terms.required <= state.reputation && terms.role === role;
+        }).sort((a, b) => CONTRACTS[b].required - CONTRACTS[a].required);
+        const result = playContract(state, id);
+        state = result.state;
+        seconds += result.seconds;
+        turns++;
+      }
+      return { turns, seconds, state };
+    });
+    return {
+      profile, runs: runs.length, shifts: average(runs.map(({ turns }) => turns)),
+      minutes: average(runs.map(({ seconds }) => seconds / 60)),
+      coins: average(runs.map(({ state }) => state.wallet)),
+      reached75: runs.filter(({ state }) => state.reputation >= 75).length,
+    };
+  });
+  console.table(advancement);
 }
 
 if (process.argv.includes('--profiles')) {
@@ -185,11 +258,15 @@ if (process.argv.includes('--profiles')) {
   }));
   let career = createCareer(4347);
   for (let index = 0; career.reputation < 25 && index < 9; index++) {
-    const shift = playShift(career, career.reputation >= 12 ? 'freight' : 'survey', index * 300000, 'bank');
+    const contract = career.reputation >= 12 && career.crewBoard.posted.includes('freight') ? 'freight' : 'survey';
+    const shift = playShift(career, contract, index * 300000, 'bank');
     career = shift.state;
     console.log('Invitation path', shift.receipt.terms.name, shift.receipt.totals, career.reputation);
   }
-  const shift = playShift(career, 'jeweler', 4000000, 'bank');
+  for (let index = 0; !career.crewBoard.posted.includes('jeweler') && index < 12; index++) {
+    career = playShift(career, 'survey', 3000000 + index * 300000, 'one').state;
+  }
+  const shift = playShift(career, 'jeweler', 7000000, 'bank');
   console.log('Hired specialist', JSON.stringify({
     terms: shift.receipt.terms.name, pay: shift.receipt.totals.pay, decisions: shift.decisions,
     performances: shift.performances,

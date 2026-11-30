@@ -106,21 +106,68 @@ export const STONES = {
 
 export const CONTRACTS = {
   survey: {
-    name: 'Survey Crew', required: 0, seconds: 120, weights: [45, 40, 15], pay: 5, bonus: 2,
+    name: 'Root Line Crew', required: 0, seconds: 120, weights: [45, 40, 15], pay: 5, bonus: 2,
+    captain: 'Captain Mara Venn', role: 'harvest', route: 'local', searcher: 'Steady', security: 2, focus: 'Mixed haul',
     rep: { pristine: 3, sound: 2, clouded: 1, ruined: -3 },
     briefs: ['The survey line turned up mixed ground today. There’s a place in the case for every pearl you can save.',
       'Start with the node on the pad. Call for another when you’ve packed it.'],
   },
   freight: {
     name: 'Freight Crew', required: 12, seconds: 180, weights: [65, 25, 10], pay: 6, bonus: 1,
+    captain: 'Captain Oren Bell', role: 'harvest', route: 'flats', searcher: 'Fast', security: 2, focus: 'Bulk',
+    quota: { count: 3, coins: 10 },
     rep: { pristine: 3, sound: 2, clouded: 1, ruined: -2 },
     briefs: ['We ship when the horn goes. A sound edge is good freight work.', 'More common stock from the flats. Keep the cases moving.'],
   },
   jeweler: {
     name: 'Jeweler’s Commission', required: 25, seconds: 60, weights: [10, 35, 55], pay: 7, bonus: 7,
+    captain: 'Ione Senn', role: 'harvest', route: 'deep', searcher: 'Selective', security: 4, focus: 'Pristine work',
+    minimum: 'sound',
     rep: { pristine: 5, sound: 2, clouded: 0, ruined: -5 },
     briefs: ['Watch the edge under the light. A clear stone earns the full commission.',
       'A tight lot today. A single pristine edge is worth the time it takes.'],
+  },
+  scrap: {
+    name: 'Channel Salvage', captain: 'Auntie Rusk', role: 'harvest', route: 'flats',
+    required: 0, seconds: 115, weights: [83, 15, 2], pay: 7, bonus: 0, security: 1,
+    focus: 'Bulk', searcher: 'Fast', quota: { count: 2, coins: 6 },
+    rep: { pristine: 2, sound: 2, clouded: 1, ruined: -2 },
+    briefs: ['I buy by the case, not by the shine. Bring me two whole ones and I’ll make it worth your gloves.'],
+  },
+  banks: {
+    name: 'Channel Soundings', captain: 'Niko Reed', role: 'scout', route: 'flats',
+    required: 0, seconds: 125, weights: [78, 18, 4], scanner: 'dual', security: null,
+    focus: 'Nest counts', searcher: 'Twin-coil', pay: 3, bonus: 0, rep: { common: 1, unusual: 2, rare: 3 },
+    briefs: ['I need a route the work crews can follow. Flag a live nest and leave the shell closed.'],
+  },
+  tarn: {
+    name: 'Red-Shelf Lease', captain: 'Captain Asa Tarn', role: 'harvest', route: 'vermilion',
+    required: 18, seconds: 140, weights: [24, 31, 45], pay: 6, bonus: 3, security: 3,
+    focus: 'Rare pearls', searcher: 'Selective', rarePay: 8, minimum: 'sound',
+    rep: { pristine: 4, sound: 2, clouded: 0, ruined: -3 },
+    briefs: ['The iron shelf throws red echoes after the wind shifts. I pay extra for the rare ones that come out clean.'],
+  },
+  glass: {
+    name: 'Fault-Line Survey', captain: 'Dr. Tamsin Glass', role: 'scout', route: 'blackridge',
+    required: 31, seconds: 130, weights: [20, 32, 48], scanner: 'spectral', security: null,
+    focus: 'Rare echoes', searcher: 'Spectral', pay: 2, bonus: 0, rep: { common: 0, unusual: 1, rare: 3 }, rarePay: 4,
+    briefs: ['Pick out the rare echoes on the ridge. I can use a common trace, but I’m paying for the anomalies.'],
+  },
+  ledger: {
+    name: 'Private Cabinet', captain: 'Meret Vale', role: 'harvest', route: 'vermilion',
+    required: 52, seconds: 155, weights: [14, 28, 58], pay: 9, bonus: 8, security: 4,
+    focus: 'Pristine work', searcher: 'Expert', minimum: 'sound', rarePay: 5, pads: 2,
+    rep: { pristine: 5, sound: 2, clouded: 0, ruined: -4 },
+    patron: { count: 2, grade: 'pristine', chance: 0.75, coins: 64 },
+    briefs: ['Two untouched edges and I can ask my client to share their commission. I only put my name on work that will last.'],
+  },
+  crown: {
+    name: 'Archive Charter', captain: 'Commodore Kest', role: 'harvest', route: 'blackridge',
+    required: 75, seconds: 170, weights: [7, 18, 75], pay: 10, bonus: 5, security: 5,
+    focus: 'Rare pearls', searcher: 'Expert', minimum: 'sound', rarePay: 10, pads: 2,
+    rep: { pristine: 5, sound: 3, clouded: 0, ruined: -5 },
+    patron: { count: 2, family: 2, chance: 0.85, coins: 85 },
+    briefs: ['Bring two clean rarities out of the ridge. When an archive stipend clears, I’ll offer you a share in coin or stone.'],
   },
 };
 

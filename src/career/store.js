@@ -31,9 +31,11 @@ export function readCareer(storage) {
   if (raw === null) return null;
   const save = JSON.parse(raw);
   const kitTier = save?.kitTier ?? 0;
+  const standingDebt = save?.standingDebt ?? 0;
   if (save?.version !== CAREER_VERSION || !Number.isInteger(save.revision)
     || !Number.isInteger(save.wallet) || save.wallet < 0
     || !Number.isInteger(save.reputation) || save.reputation < 0 || save.reputation > 100
+    || !Number.isInteger(standingDebt) || standingDebt < 0
     || !Number.isInteger(save.capacity) || save.capacity < 1 || save.capacity > 6
     || !Number.isInteger(kitTier) || !SUPPLY_KITS[kitTier]
     || !save.gear || !save.locker || !save.settings || !save.offers || !save.pearls || !save.journal || !Array.isArray(save.receipts)) {

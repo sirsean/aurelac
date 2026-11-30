@@ -398,7 +398,7 @@ try {
   if (process.env.AURELAC_FIRST_TRIP !== '1') {
     await tap('Port');
     await tap(/^Contracts /);
-    await page.locator('[data-act=hire]:enabled').tap();
+    await page.locator('[data-act=hire][data-value=survey]').tap();
     await tap('Take node');
     const crew = await harvestOne({ crew: true, salvage: true });
     await tap('End shift');
@@ -407,7 +407,7 @@ try {
     assert.equal(state.receipts.at(-1).totals.accepted, 1);
     assert.equal(state.wallet, after.wallet + state.receipts.at(-1).totals.pay);
     await screenshot('crew-receipt');
-    console.log(`Touch Survey Crew: ${crew.outcome}, ${state.receipts.at(-1).totals.pay} coins, ${crew.seconds.toFixed(1)} s, no personal pearl.`);
+    console.log(`Touch Root Line Crew: ${crew.outcome}, ${state.receipts.at(-1).totals.pay} coins, ${crew.seconds.toFixed(1)} s, no personal pearl.`);
     await tap('Inspect specimen');
     assert.equal(new URL(page.url()).searchParams.get('find'), crew.id);
     await tap('Receipt');

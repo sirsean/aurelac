@@ -41,7 +41,8 @@ export function offerFor(appraisal) {
 }
 
 export function eligibleForOrder(pearl, order) {
-  if (!pearl || !order || !['dealer', 'kept'].includes(pearl.status) || pearl.origin !== 'solo') return false;
+  if (!pearl || !order || !['dealer', 'kept'].includes(pearl.status)
+    || !['solo', 'gift', 'lifted'].includes(pearl.origin)) return false;
   const rules = ORDERS[order.template];
   if (!rules) return false;
   const grade = gradeOf(pearl.appraisal);
