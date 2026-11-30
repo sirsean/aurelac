@@ -11,6 +11,8 @@ import { pickPearlKind } from './pearls.js';
 import { SCANNERS, cellName, cellWear, markCell, scannerFor, surveyChance, surveyFamilies, terrainAt, visibleCandidates } from './survey.js';
 import { liftPenalty, muster, patronOffer, rotateCrew, shiftTotals, surveyGrades } from './contracts.js';
 import { LIFT_WINDOW, liftRadius, replayLift } from './lift.js';
+import { BENCH_QUOTAS, MANIFESTS, MINIMUM_PASSAGE_WINDOW, missionCharge, newSlingback, passagePossible, passageUnits,
+  recordMissionAction, remainingWindow, sealManifest } from './slingback.js';
 
 export { shiftTotals } from './contracts.js';
 
@@ -190,6 +192,7 @@ function finishSolo(state) {
     packing: trip.outbound, used, finds: trip.cargo, searches: trip.terms.searches - trip.remaining,
     decisions: trip.decisions, gross: trip.cargo.reduce((sum, id) => sum + state.pearls[id].offer, 0),
     realized: 0, trackedGoal: settledGoal(state, trip),
+    ...(state.slingback?.run ? { windowUnits: trip.windowStart - remainingWindow(state) } : {}),
   });
   state.activity = null;
   state.offers[trip.route] = forecast(state, trip.route);
@@ -212,6 +215,7 @@ function finishShift(state) {
     totals, reputationChange: state.reputation - oldRep, standingRepaid, results, notable: notable?.id ?? null,
     decisions: shift.decisions, trackedGoal: settledGoal(state, shift),
     award: patronOffer(shift.terms, results, shift.seed),
+    ...(state.slingback?.run ? { windowUnits: shift.windowStart - remainingWindow(state) } : {}),
   });
   state.activity = null;
   rotateCrew(state);
@@ -219,7 +223,7 @@ function finishShift(state) {
 
 function updateQueue(state, now) {
   const shift = state.activity;
-  if (now >= shift.endAt) finishShift(state);
+  if (shift.quota ? shift.results.length >= shift.quota : now >= shift.endAt) finishShift(state);
   else {
     shift.candidate = drawNode(state, shift.terms.weights);
     shift.alternates = Array.from({ length: (shift.terms.pads ?? 1) - 1 }, () => drawNode(state, shift.terms.weights));
@@ -402,7 +406,66 @@ export function goalProgress(state, goal = state.goal) {
   return null;
 }
 
+function replaceCareer(state, replacement) {
+  for (const key of Object.keys(state)) if (!valid(replacement, key)) delete state[key];
+  Object.assign(state, replacement);
+}
+
+function returnToFreighter(state, reason) {
+  const ship = state.slingback;
+  const receipt = state.receipts.at(-1);
+  if (receipt?.award?.status === 'offered') {
+    state.wallet += receipt.award.coins;
+    receipt.award.status = 'coins';
+  }
+  const entry = sealManifest(state, reason);
+  const settings = state.settings;
+  const revision = state.revision;
+  replaceCareer(state, { ...ship.parked, settings, revision,
+    slingback: { serial: ship.serial, log: [...ship.log, entry], arrival: entry.id } });
+}
+
+function launchIfWindowClosed(state) {
+  const window = remainingWindow(state);
+  if (window >= MINIMUM_PASSAGE_WINDOW || state.activity?.working || state.receipts.at(-1)?.lift?.outcome === 'attempting') return;
+  if (state.activity) {
+    // A survey report is already paid for by its scan.
+    if (window || state.activity.terms.role === 'scout' && state.activity.candidate) return;
+    if (state.activity.kind === 'solo') {
+      closeCandidates(state, state.activity);
+      finishSolo(state);
+    } else finishShift(state);
+  }
+  state.slingback.run.costs.standby += window;
+  returnToFreighter(state, 'window');
+}
+
 const actions = {
+  startSlingback(state, { manifest, seed }) {
+    port(state);
+    checkTallyRoom(state);
+    requireRule(!state.slingback?.run && !state.slingback?.arrival, 'Finish the current passage before making another drop.');
+    requireRule(valid(MANIFESTS, manifest), 'Choose a freight manifest.');
+    requireRule(seed === undefined || Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff, 'Invalid passage seed.');
+    const { slingback, ...parked } = state;
+    const serial = (slingback?.serial ?? 0) + 1;
+    const passageSeed = seed ?? (parked.rng ^ Math.imul(serial, 0x9e3779b9)) >>> 0;
+    replaceCareer(state, { ...createCareer(passageSeed), settings: parked.settings, revision: parked.revision,
+      slingback: { serial, log: slingback?.log ?? [], parked, run: newSlingback(serial, manifest, passageSeed) } });
+  },
+
+  boardPod(state) {
+    port(state);
+    checkTallyRoom(state);
+    requireRule(state.slingback?.run, 'You are already on the freighter.');
+    returnToFreighter(state, 'early');
+  },
+
+  dockSlingback(state, { id }) {
+    requireRule(state.slingback?.arrival && state.slingback.arrival === id, 'That pod is already latched.');
+    delete state.slingback.arrival;
+  },
+
   depart(state, { route, packing }) {
     port(state);
     checkTallyRoom(state);
@@ -419,6 +482,7 @@ const actions = {
       outbound: structuredClone(packed), cargo: [], remaining: terms.searches,
       scanner: state.gear.scanner, scanned: [], alternates: [],
       first: first && route === 'local', observation: null,
+      ...(state.slingback?.run ? { windowStart: remainingWindow(state) + passageUnits(route) } : {}),
     };
     for (const chemical of Object.keys(CHEMICALS)) {
       state.activity.selected[chemical] = Object.keys(GRADES).find((grade) => packed[chemical][grade]) ?? 'basic';
@@ -430,7 +494,7 @@ const actions = {
     const scouting = trip?.terms.role === 'scout';
     requireRule((trip?.kind === 'solo' || scouting) && !trip.candidate && !trip.working,
       'Finish this encounter before searching again.');
-    requireRule(trip.remaining > 0 && (scouting ? now < trip.endAt : trip.cargo.length < state.capacity),
+    requireRule(trip.remaining > 0 && (scouting ? !trip.endAt || now < trip.endAt : trip.cargo.length < state.capacity),
       'It’s time to return to port.');
     const guaranteed = trip.first && trip.remaining === trip.terms.searches;
     const size = trip.terms.grid ?? ROUTES[trip.route].grid;
@@ -460,7 +524,7 @@ const actions = {
   pass(state, { id }, now) {
     const trip = state.activity;
     const candidates = visibleCandidates(trip);
-    requireRule((trip?.kind === 'solo' || trip?.terms.role === 'scout' && now < trip.endAt)
+    requireRule((trip?.kind === 'solo' || trip?.terms.role === 'scout' && (!trip.endAt || now < trip.endAt))
       && candidates.some((node) => node.id === id), 'That scan has already been passed.');
     trip.decisions.push(`Passed ${candidates.length} ${candidates.length === 1 ? 'nest' : 'nests'}`);
     closeCandidates(state, trip);
@@ -469,7 +533,7 @@ const actions = {
   reportNest(state, { id }, now) {
     const trip = state.activity;
     const nest = visibleCandidates(trip).find((node) => node.id === id);
-    requireRule(trip?.terms.role === 'scout' && now < trip.endAt && nest, 'That echo is no longer available to report.');
+    requireRule(trip?.terms.role === 'scout' && (!trip.endAt || now < trip.endAt) && nest, 'That echo is no longer available to report.');
     const grade = surveyGrades[nest.family];
     trip.results.push({ id, grade, family: nest.family });
     trip.decisions.push(`Reported a ${grade} nest at ${cellName(trip.terms.grid, nest.cell)}`);
@@ -482,7 +546,7 @@ const actions = {
     const encounter = visibleCandidates(activity).find((node) => node.id === id);
     requireRule(encounter && !activity.working, 'That specimen is no longer on the pad.');
     requireRule(activity.terms.role !== 'scout', 'Flag this nest for the crew and leave the shell closed.');
-    requireRule(activity.kind === 'solo' ? activity.cargo.length < state.capacity : now < activity.endAt,
+    requireRule(activity.kind === 'solo' ? activity.cargo.length < state.capacity : activity.quota || now < activity.endAt,
       activity.kind === 'solo' ? 'Your case is full.' : 'The horn has sounded.');
     activity.working = { encounter, bench: createEncounterBench(state, encounter, now), applications: [] };
     closeCandidates(state, activity, id);
@@ -555,7 +619,9 @@ const actions = {
     if (scouting) Object.assign(terms, { grid: route.grid, chance: route.chance, empty: route.empty });
     state.activity = {
       ...activity, contract, route: terms.route, terms, condition: state.offers[terms.route].condition,
-      seed: activity.rng, endAt: now + terms.seconds * 1000,
+      seed: activity.rng,
+      ...(state.slingback?.run ? (scouting ? {} : { quota: BENCH_QUOTAS[contract] }) : { endAt: now + terms.seconds * 1000 }),
+      ...(state.slingback?.run ? { windowStart: remainingWindow(state) + passageUnits(terms.route) } : {}),
       results: [], selected: { diffuser: 'standard', fazer: 'standard' },
       brief: terms.briefs[Math.floor(random(activity) * terms.briefs.length)],
       ...(scouting ? { scanner: terms.scanner, scanned: [], remaining: route.searches } : {}),
@@ -733,13 +799,30 @@ const actions = {
 
 export function applyCareer(state, action, now = Date.now()) {
   requireRule(valid(actions, action.type), 'Unknown career action.');
-  if (action.type === 'tick' && !(state.activity?.kind === 'crew'
+  if (action.type === 'tick' && !(state.activity?.kind === 'crew' && state.activity.endAt
     && !state.activity.working && now >= state.activity.endAt)) return state;
   const working = state.activity?.working;
   if (action.type === 'dose' && working && working.encounter.id === action.id
     && working.applications?.includes(action.application)) return state;
-  const next = structuredClone(state);
+  requireRule(!state.slingback?.arrival || ['dockSlingback', 'preferences'].includes(action.type),
+    'Latch the pod and file your manifest first.');
+  const charge = missionCharge(state, action);
+  if (charge) {
+    const [kind, units] = charge;
+    requireRule(remainingWindow(state) >= units, 'The pickup window is too close for that work. Bring the case back.');
+    if (kind === 'passage') requireRule(passagePossible(state, action.route ?? CONTRACTS[action.contract].route, action.contract),
+      'There’s too little of the pickup window left for that passage.');
+  }
+  // Parked careers and filed logbook entries are immutable. Live expedition data still gets an isolated copy.
+  const { slingback, ...live } = state;
+  const next = structuredClone(live);
+  if (slingback) next.slingback = { ...slingback, run: slingback.run && structuredClone(slingback.run) };
+  if (charge) next.slingback.run.costs[charge[0]] += charge[1];
   actions[action.type](next, structuredClone(action), now);
+  if (next.slingback?.run) {
+    recordMissionAction(next, state, action);
+    launchIfWindowClosed(next);
+  }
   next.revision++;
   return next;
 }

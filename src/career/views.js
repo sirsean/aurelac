@@ -7,6 +7,7 @@ import { huntNote, huntTarget, routeChart, surveyGrid } from './hunt-view.js';
 import { PEARL_KINDS, pearlClue, pearlKindName } from './pearls.js';
 import { cellName, cellWear, visibleCandidates } from './survey.js';
 import { acceptsDelivery, surveyGrades } from './contracts.js';
+import { BENCH_QUOTAS, MANIFESTS, extractionUnits, passagePossible, remainingWindow } from './slingback.js';
 import {
   CASE_PRICES, CHEMICALS, CONDITIONS, CONTRACTS, GRADES, NESTS,
   OBSERVATIONS, ORDERS, ROUTES, SUPPLY_KITS, routeSearches, supplyKit,
@@ -48,6 +49,7 @@ export function goalCard(state, receipt) {
 
 export function portView(state) {
   const recent = state.receipts.at(-1);
+  const mission = state.slingback?.run;
   const notices = state.legacy
     ? shelf('Saved harvest', `<p>Your earlier work is still on the bench. Finish it to file the pearl in your collection.</p>
       ${actions(button('Resume saved harvest', 'legacy', { primary: true }) + button('Leave saved harvest', 'leave-legacy'))}`)
@@ -59,7 +61,10 @@ export function portView(state) {
     ['Outfitter', 'outfitter', 'Buy equipment and stock the locker.'],
     ['Collection', 'collection', 'Inspect retained pearls and read your field journal.'],
   ];
-  return `${heading('Prospecting port', 'Bakhroma Green', button('Practice bench', 'practice'))}
+  const ship = mission ? button('Board the pod early', 'board-pod') : back('Freighter', 'freighter');
+  return `${heading('Prospecting port', 'Bakhroma Green', ship)}
+    ${mission ? `<p class="desk-observation">Freight manifest · <strong>${e(MANIFESTS[mission.manifest].name)}</strong>
+      · ${e(MANIFESTS[mission.manifest].terms)}</p>` : ''}
     <div class="port-spread">
       <figure class="port-illustration"><img src="${art('port')}" alt="Field station and cargo platform at Bakhroma Green"><figcaption>Bakhroma Green port</figcaption></figure>
       <div class="port-desks">
@@ -83,6 +88,7 @@ export function soloView(state, routeId, packing, reviewed) {
   const condition = CONDITIONS[report.condition];
   const { limit, free } = supplyKit(state);
   const locked = state.reputation < route.required;
+  const windowOpen = passagePossible(state, routeId);
   const cells = route.grid ** 2;
   const fresh = Array.from({ length: cells }, (_, index) => cellWear(state, routeId, index)).filter((wear) => wear === 0).length;
   const localKinds = route.pearls.map((pool) =>
@@ -120,8 +126,10 @@ export function soloView(state, routeId, packing, reviewed) {
     </section>${shelf('Pack supplies', grids + '<p class="career-inline-note">Unused paid doses return to your locker. Free issues expire when you get back.</p>'
       + (reviewed ? actions(button('Outfitter', 'outfit-trip', { value: reviewed.id }))
         : SUPPLY_KITS[(state.kitTier ?? 0) + 1] ? actions(button('Upgrade supply kit', 'view', { value: 'outfitter' })) : ''))}</div>
-    <div class="loadout-dock"><div><strong>${e(route.name)}</strong><small>${coin(route.fare)} fare · ${state.capacity} ${state.capacity === 1 ? 'slot' : 'slots'}</small></div>
-      ${button('Depart', 'depart', { primary: true, disabled: locked || state.wallet < route.fare })}</div>`;
+    <div class="loadout-dock"><div><strong>${e(route.name)}</strong><small>${windowOpen
+      ? `${coin(route.fare)} fare · ${state.capacity} ${state.capacity === 1 ? 'slot' : 'slots'}`
+      : 'Pickup window too close for this passage'}</small></div>
+      ${button('Depart', 'depart', { primary: true, disabled: locked || state.wallet < route.fare || !windowOpen })}</div>`;
 }
 
 function encounterPlate(node, ground, routeArt) {
@@ -147,8 +155,10 @@ export function activityView(state) {
   const candidates = visibleCandidates(run);
   const stop = button(crew && !scouting ? 'End shift' : 'Return to port', 'leave');
   const total = crew ? shiftTotals(run.terms, run.results) : null;
+  const clock = run.endAt ? `<div><dt>Time remaining</dt><dd>${ticker(run.id)}</dd></div>`
+    : run.quota ? stat('Bench allotment left', run.quota - run.results.length) : '';
   const stats = crew
-    ? `<div><dt>Time remaining</dt><dd>${ticker(run.id)}</dd></div>${scouting
+    ? `${clock}${scouting
       ? stat('Reported', total.accepted) + stat('Searches left', run.remaining)
       : stat('Delivered', total.accepted) + stat('Ruined', total.ruined)}`
     : stat('Searches left', run.remaining) + stat('Case', `${run.cargo.length} / ${state.capacity}`)
@@ -167,13 +177,15 @@ export function activityView(state) {
       const echo = pearlClue(node);
       const targetEcho = targetSignal && PEARL_KINDS[node.intrinsic?.kind]?.signal === targetSignal;
       const trace = surveyGrades[node.family];
+      const missedWindow = !scouting && remainingWindow(state) < extractionUnits(node);
       return `<section class="encounter-card career-card">${encounterPlate(node, route?.ground ?? '#807b68', route)}
         <div class="encounter-description">${crew && !scouting ? '<p class="eyebrow">On the pad</p>' : ''}<h2>${e(nest.name)}</h2>
         ${echo ? `<p class="echo-readout"><strong>${e(echo)}</strong>${targetEcho ? ' · Matches order echo' : ''}</p>` : ''}
         ${scouting ? `<p>${tone(trace)} trace · +${run.terms.rep[trace]} standing</p>` : ''}
         <p>${e(nest.clue)}</p>
+        ${missedWindow ? '<p class="career-inline-note">No time for this pull. Bring the case back.</p>' : ''}
         ${actions(button(scouting ? 'Report nest' : crew ? 'Take node' : 'Harvest', scouting ? 'report-nest' : 'take',
-          { value: node.id, primary: true }) + (crew && !scouting && candidates.length === 1 ? stop : ''))}</div></section>`;
+          { value: node.id, primary: true, disabled: missedWindow }) + (crew && !scouting && candidates.length === 1 ? stop : ''))}</div></section>`;
     }).join('');
     content = crew && !scouting
       ? (candidates.length === 1 ? cards : `<p class="eyebrow">Choose a specimen for the bench</p>
@@ -346,6 +358,7 @@ function patronTerms(rule) {
 function contractCard(state, id, terms, reviewing) {
   const locked = state.reputation < terms.required;
   const scouting = terms.role === 'scout';
+  const mission = state.slingback?.run;
   const posting = locked ? `${terms.required} standing required` : terms.required ? `${terms.required} standing` : 'Open invitation';
   const payout = scouting ? stat('Per report', coin(terms.pay))
     + stat('Standing per trace', `${terms.rep.common} common · ${terms.rep.unusual} unusual · ${terms.rep.rare} rare`)
@@ -357,14 +370,16 @@ function contractCard(state, id, terms, reviewing) {
     <div class="fixer-brief"><q>${e(terms.briefs[0])}</q></div>
     <dl class="career-stats fixer-terms">${stat('Ground', ROUTES[terms.route].name)}${stat('Priority', terms.focus)}
       ${stat('Search crew', scouting ? terms.searcher : `${terms.searcher} · ${terms.weights[2]}% rare stock`)}
-      ${stat('Time ashore', `${Math.floor(terms.seconds / 60)}m ${terms.seconds % 60}s`)}
+      ${mission ? stat(scouting ? 'Survey allotment' : 'Bench allotment', scouting ? `${ROUTES[terms.route].searches} scans`
+        : `${BENCH_QUOTAS[id]} specimens`) : stat('Time ashore', `${Math.floor(terms.seconds / 60)}m ${terms.seconds % 60}s`)}
       ${payout}${terms.security ? stat('Tally security', `${terms.security} / 5`) : ''}</dl>
     ${terms.minimum ? '<p class="career-inline-note">Accepts sound or pristine pearls.</p>' : ''}
     ${terms.quota ? `<p class="career-inline-note">${coin(terms.quota.coins)} extra for ${terms.quota.count} deliveries.</p>` : ''}
     ${terms.rarePay ? `<p class="career-inline-note">${coin(terms.rarePay)} extra per rare ${scouting ? 'report' : 'delivery'}.</p>` : ''}
     ${terms.pads ? '<p class="career-inline-note">Choose between two nests for each harvest.</p>' : ''}
     ${terms.patron ? `<p class="patron-note"><strong>Patron’s share</strong> ${patronTerms(terms.patron)}</p>` : ''}
-    ${actions(button(scouting ? 'Take survey job' : 'Start harvest shift', 'hire', { value: id, primary: true, disabled: locked })
+    ${actions(button(scouting ? 'Take survey job' : 'Start harvest shift', 'hire', { value: id, primary: true,
+      disabled: locked || !passagePossible(state, terms.route, id) })
       + (locked ? button('Pin invitation', 'pin', { value: id }) : ''))}
     </article>`;
 }

@@ -218,7 +218,7 @@ async function checkStorageFailure() {
         return write.call(this, name, value);
       };
     }, { key: CAREER_KEY, snapshot });
-    await owner.goto(url);
+    await owner.goto(new URL('?view=port', url).href);
     await owner.getByRole('heading', { name: 'Prospecting port' }).waitFor();
     const viewer = await context.newPage();
     await viewer.goto(new URL('?view=outfitter', url).href);
@@ -356,7 +356,7 @@ try {
   await page.addInitScript(({ key, snapshot }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(snapshot));
   }, { key: CAREER_KEY, snapshot: createCareer(11805) });
-  await page.goto(url);
+  await page.goto(new URL('?view=port', url).href);
   await page.getByRole('heading', { name: 'Prospecting port' }).waitFor();
   await screenshot('port');
   await tap(/^Solo /);

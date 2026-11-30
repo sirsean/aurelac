@@ -259,6 +259,8 @@ export function startBench({ store, mode }) {
     if (!run || run.id !== activity.id) return;
     if (run.kind === 'solo') {
       benchMargin.textContent = `${run.remaining} searches · Case ${run.cargo.length}/${store.state.capacity} · ${CONDITIONS[run.condition].name}`;
+    } else if (run.quota) {
+      benchMargin.textContent = `Crew bench · Specimen ${run.results.length + 1} / ${run.quota}`;
     } else {
       const seconds = Math.max(0, Math.ceil((run.endAt - Date.now()) / 1000));
       const time = seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : 'Last specimen';
@@ -659,5 +661,13 @@ export function startBench({ store, mode }) {
   }
   document.querySelector('#haptics-option').hidden = !navigator.vibrate;
   if (career) setInterval(drawMargin, 250);
-  if (!practice) store.subscribe(() => updateTool());
+  let ascentScheduled = false;
+  if (!practice) store.subscribe(() => {
+    updateTool();
+    if (career && !ascentScheduled && store.state.slingback?.arrival) {
+      ascentScheduled = true;
+      effects.play('horn');
+      setTimeout(() => location.assign('?view=ascent'), 950);
+    }
+  });
 }

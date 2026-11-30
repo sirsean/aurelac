@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { applyCareer, createCareer } from '../src/career/model.js';
+import { extractionUnits, rankedSlings, remainingWindow, SLINGBACK_BUDGET } from '../src/career/slingback.js';
+import { readCareer } from '../src/career/store.js';
+import { harvestWithGestures } from './fixtures/career-harvest.mjs';
+
+const act = (state, type, fields = {}, now = 10) => applyCareer(state, { type, ...fields }, now);
+const drop = (state = createCareer(57), manifest = 'cargo') => act(state, 'startSlingback', { manifest, seed: 57 });
+const search = (state) => act(act(state, 'depart', { route: 'local' }), 'search', { cell: 0 });
+const restore = (state) => readCareer({ getItem: () => JSON.stringify(state) });
+
+test('a drop starts fresh and the freighter restores the entire parked career and latest preferences', () => {
+  const old = createCareer(46);
+  old.wallet = 123;
+  old.capacity = 3;
+  old.lastOrder = { template: 'rust', standing: 5 };
+  let state = drop(old, 'collection');
+  assert.equal(remainingWindow(state), SLINGBACK_BUDGET);
+  assert.equal(state.wallet, 0);
+  assert.equal(state.capacity, 1);
+  assert.equal(state.lastOrder, undefined);
+  state = act(restore(state), 'preferences', { name: 'sound', value: false });
+  state = act(state, 'boardPod');
+  assert.equal(state.wallet, old.wallet);
+  assert.equal(state.capacity, old.capacity);
+  assert.deepEqual(state.lastOrder, old.lastOrder);
+  assert.equal(state.settings.sound, false);
+  assert.equal(rankedSlings(state)[0].manifest, 'collection');
+  assert.equal(rankedSlings(state)[0].score, 0);
+  assert.equal(state.slingback.arrival, 1);
+  assert.throws(() => drop(state), /Latch the pod/);
+  state = act(restore(state), 'dockSlingback', { id: 1 });
+  assert.equal(drop(state).slingback.run.id, 2);
+  assert.equal(drop(state).slingback.log.length, 1);
+  assert.equal(old.settings.sound, true);
+  assert.equal(state.slingback.parked, undefined);
+});
+
+test('only valid commitments debit the window, and reaching the limit finishes the paid pull before launch', () => {
+  let state = search(drop());
+  const id = state.activity.candidate.id;
+  assert.equal(remainingWindow(state), 195);
+  assert.throws(() => act(state, 'take', { id: 'other' }), /no longer on the pad/);
+  assert.equal(remainingWindow(state), 195);
+  state.slingback.run.costs.scan += remainingWindow(state) - extractionUnits(state.activity.candidate);
+  state = act(state, 'take', { id });
+  assert.equal(remainingWindow(state), 0);
+  assert.ok(state.activity.working);
+  assert.equal(act(state, 'tick', {}, 500000), state);
+  const output = harvestWithGestures(restore(state), { depth: 3, now: 500000 });
+  const arrived = output.state;
+  assert.equal(arrived.slingback.arrival, 1);
+  const entry = rankedSlings(arrived)[0];
+  assert.equal(entry.attempts, 1);
+  assert.equal(entry.outings.length, 1);
+  assert.equal(entry.stats.soloPearls, 1);
+  assert.ok(entry.aboardValue > 0);
+  assert.equal(Object.values(entry.costs).reduce((sum, value) => sum + value), 200);
+  assert.throws(() => act(arrived, 'finish', { id, bench: output.bench }), /Latch the pod/);
+});
+
+test('survey work uses the last paid scan and banks its report before the freighter takes the pod', () => {
+  let state = drop(createCareer(), 'crew');
+  state = act(state, 'hire', { contract: 'banks' });
+  assert.equal(state.activity.endAt, undefined);
+  assert.equal(act(state, 'tick', {}, 5e6), state);
+  const candidates = [1, 4, 8, 10, 13];
+  for (const cell of candidates) {
+    const probe = act(state, 'search', { cell }, 5e6);
+    if (probe.activity.candidate) {
+      state.slingback.run.costs.scan += remainingWindow(state) - 1;
+      state = act(state, 'search', { cell }, 5e6);
+      assert.equal(remainingWindow(state), 0);
+      state = act(restore(state), 'reportNest', { id: state.activity.candidate.id }, 9e6);
+      break;
+    }
+    state = probe;
+  }
+  assert.equal(state.slingback.arrival, 1);
+  assert.equal(rankedSlings(state)[0].stats.traces, 1);
+  assert.equal(rankedSlings(state)[0].outings[0].kind, 'scout');
+});
+
+test('slingback crews use their bench allotment and the charter records useful rewarded work', () => {
+  let state = act(drop(createCareer(), 'crew'), 'hire', { contract: 'survey' });
+  const quota = state.activity.quota;
+  assert.equal(quota, 4);
+  for (let index = 0; index < quota; index++) {
+    state = act(state, 'take', { id: state.activity.candidate.id }, 1e7);
+    state = harvestWithGestures(state, { depth: 3, now: 1e7 }).state;
+  }
+  assert.equal(state.activity, null);
+  state = act(state, 'boardPod');
+  const entry = rankedSlings(state)[0];
+  assert.equal(entry.outings.length, 1);
+  assert.equal(entry.stats.fixers, 1);
+  assert.equal(entry.attempts, quota);
+  assert.ok(entry.components.manifest > 0);
+});
+
+test('a residual window seals at port and the log ranks completed passages without changing their identities', () => {
+  let state = search(drop());
+  state.slingback.run.costs.scan += remainingWindow(state) - 2;
+  assert.throws(() => act(state, 'take', { id: state.activity.candidate.id }), /window is too close/);
+  state = act(state, 'leave');
+  assert.equal(state.slingback.log[0].costs.standby, 2);
+  assert.equal(state.slingback.log[0].reason, 'window');
+  state = act(state, 'dockSlingback', { id: 1 });
+  state = search(drop(state));
+  state = act(state, 'take', { id: state.activity.candidate.id });
+  state = harvestWithGestures(state, { depth: 3 }).state;
+  state = act(act(state, 'leave'), 'boardPod');
+  assert.deepEqual(rankedSlings(state).map(({ id }) => id), [2, 1]);
+});

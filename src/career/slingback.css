@@ -1,0 +1,57 @@
+#slingback-gauge { position: sticky; top: 0; z-index: 4; }
+.slingback-instrument {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: center;
+  min-height: 31px;
+  padding: 3px 12px;
+  border-bottom: 1px solid var(--ink);
+  background: #292521;
+  color: #f0d6a4;
+  font-size: .74rem;
+}
+.slingback-instrument strong { text-transform: uppercase; letter-spacing: .065em; }
+.slingback-instrument span { min-width: 114px; }
+.slingback-lamps { display: grid; grid-template-columns: repeat(12, minmax(4px, 12px)); gap: 4px; }
+.slingback-lamps i { width: 100%; height: 10px; border: 1px solid #151311; border-radius: 2px; box-shadow: inset 0 1px #fff4daad;
+  transition: background-color 260ms ease-out; }
+.slingback-lamps [data-light="green"] { background: #a4b675; }
+.slingback-lamps [data-light="yellow"] { background: #e4c252; }
+.slingback-lamps [data-light="orange"] { background: #e48e4b; }
+.slingback-lamps [data-light="red"] { background: #cf5345; }
+
+.freighter-arrival { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 14px; margin: 14px 0; }
+.freighter-art { margin: 0; overflow: hidden; border: 1px solid var(--ink); background: #25251c; }
+.freighter-art img { display: block; width: 100%; height: 100%; max-height: 440px; object-fit: cover; }
+.freight-dispatch { border-top: 4px solid var(--red-dark); }
+.freight-manifests h2 { margin: 12px 0 8px; }
+.freight-manifest { display: flex; flex-direction: column; align-items: start; }
+.freight-manifest h3 { margin: 0; }
+.freight-manifest button { margin-top: auto; }
+.slingback-transit { margin-top: 14px; }
+.slingback-transit img { min-height: 190px; animation: pod-transit 1.5s ease-out both; }
+.slingback-transit[data-flight="drop"] img { --pod-origin: .94; }
+.slingback-transit[data-flight="ascent"] img { --pod-origin: 1.13; }
+@keyframes pod-transit { from { scale: var(--pod-origin); opacity: .6; } to { scale: 1; opacity: 1; } }
+.flight-signal { border-left: 4px solid var(--red-dark); }
+.flight-ranks { padding-left: 1.8rem; }
+.flight-ranks li { padding-left: 5px; margin-bottom: 7px; }
+.flight-rank { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .7fr) auto; gap: 8px; text-align: left; width: 100%; }
+.flight-rank b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.flight-score { border-top: 4px solid var(--red-dark); }
+.flight-score h2 { font-size: 3rem; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.flight-score small { font-size: .45em; }
+.freight-best { display: flex; gap: 8px; align-items: center; }
+.freight-best canvas { width: 82px; height: auto; flex: none; }
+@media (max-width: 640px) {
+  .freighter-arrival { grid-template-columns: 1fr; gap: 8px; }
+  .freighter-arrival img { aspect-ratio: 1.75; }
+  .slingback-instrument { gap: 6px; padding-inline: 5px; }
+  .slingback-instrument span { min-width: 96px; }
+  .slingback-lamps { gap: 2px; grid-template-columns: repeat(12, minmax(4px, 8px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slingback-transit img { animation: none; }
+  .slingback-lamps i { transition: none; }
+}

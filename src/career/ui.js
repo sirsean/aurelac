@@ -11,6 +11,7 @@ import {
   activityView, collectionView, contractsView, dealerView, keptView, outfitterView, portView, receiptView, soloView,
 } from './views.js';
 import { confirmLeave, escape, goToBench } from './dom.js';
+import { freighterView, transitView, logbookView, slingbackRecap } from './slingback-view.js';
 
 export function startCareerUI(store, params) {
   const root = document.querySelector('#career-screen');
@@ -19,7 +20,8 @@ export function startCareerUI(store, params) {
   const receiptById = (id) => store.state.receipts.find((receipt) => receipt.id === id);
   const initialReceipt = receiptById(params.get('receipt'));
   let route = Object.hasOwn(ROUTES, params.get('route')) ? params.get('route') : initialReceipt?.route ?? 'local';
-  let view = params.get('view') ?? 'port';
+  let view = store.state.slingback?.arrival ? 'ascent'
+    : params.get('view') ?? (store.state.slingback?.run ? 'port' : 'freighter');
   let inspected = params.get('find');
   let packed = packDefault(initialReceipt?.route === route ? initialReceipt.packing : undefined);
   const selected = new Map();
@@ -28,6 +30,7 @@ export function startCareerUI(store, params) {
   let horn = null;
   let liftRun = null;
   let detachLift = null;
+  let flightTimer;
   let previousActivity = store.state.activity?.id;
   const settings = { ...store.state.settings };
   const effects = createFeedback(settings);
@@ -69,6 +72,12 @@ export function startCareerUI(store, params) {
   }
 
   function navigate(to, id = null, receiptId = null) {
+    if (store.state.slingback?.arrival) to = 'ascent';
+    if (store.state.slingback?.run && ['freighter', 'logbook', 'recap'].includes(to)) to = 'port';
+    if (to !== view) {
+      clearTimeout(flightTimer);
+      flightTimer = null;
+    }
     if (to !== 'lift' && view === 'lift' && liftRun && !liftRun.practice
       && receiptById(liftRun.id)?.lift?.outcome === 'attempting') return;
     if (to !== 'lift') liftRun = null;
@@ -93,10 +102,11 @@ export function startCareerUI(store, params) {
   }
 
   function drawPearls() {
-    for (const canvas of root.querySelectorAll('[data-pearl]')) {
+    for (const canvas of root.querySelectorAll('[data-pearl], [data-freight-best]')) {
       const id = canvas.dataset.pearl;
       const find = store.state.journal[id];
-      const pearl = store.state.pearls[id] ?? find;
+      const best = canvas.dataset.freightBest && store.state.slingback?.log.find((entry) => entry.id === Number(canvas.dataset.freightBest))?.best;
+      const pearl = store.state.pearls[id] ?? find ?? best;
       if (!pearl?.appraisal) continue;
       const appraisal = { ...pearl.appraisal, diameter: pearl.appraisal.diameter ?? 21 };
       if (turn.has(id)) appraisal.surface = {
@@ -109,6 +119,9 @@ export function startCareerUI(store, params) {
 
   function render() {
     const state = store.state;
+    if (state.slingback?.arrival) view = 'ascent';
+    else if (view === 'ascent') view = 'recap';
+    if (view === 'drop' && !state.slingback?.run) view = 'freighter';
     const receipt = receiptById(params.get('receipt'));
     const repeatTrip = receipt?.kind === 'solo' && receipt.route === route ? receipt : null;
     Object.assign(settings, state.settings);
@@ -118,6 +131,11 @@ export function startCareerUI(store, params) {
     detachLift = null;
     const routeView = state.activity ? activityView(state) :
       ({
+        freighter: () => state.slingback?.run ? portView(state) : freighterView(state),
+        logbook: () => logbookView(state),
+        recap: () => slingbackRecap(state, inspected),
+        drop: () => transitView(state, false),
+        ascent: () => transitView(state, true),
         solo: () => soloView(state, route, packed, repeatTrip),
         dealer: () => dealerView(state, selected, receipt),
         contracts: () => contractsView(state, params.get('contract')),
@@ -130,13 +148,14 @@ export function startCareerUI(store, params) {
         pearl: () => state.pearls[inspected]?.status === 'kept' ? keptView(state.pearls[inspected]) : collectionView(state),
       }[view]?.() ?? portView(state));
     const focus = document.activeElement?.dataset;
-    root.innerHTML = `<div class="career-ledger">
+    const shipView = ['freighter', 'logbook', 'recap', 'drop', 'ascent'].includes(view) && !state.activity;
+    root.innerHTML = `${shipView ? '' : `<div class="career-ledger">
       <span><strong>${state.wallet}</strong> ${state.wallet === 1 ? 'coin' : 'coins'}</span>
       <span><strong>${state.reputation}</strong> standing</span><span><strong>${state.capacity}</strong> case ${state.capacity === 1 ? 'slot' : 'slots'}</span>
       ${state.standingDebt ? `<span class="standing-debt"><strong>${state.standingDebt}</strong> standing to repay</span>` : ''}
-    </div>${warning ? `<p class="career-warning" role="status">${escape(warning)}</p>` : ''}${routeView}`;
+    </div>`}${warning ? `<p class="career-warning" role="status">${escape(warning)}</p>` : ''}${routeView}`;
     if (store.problem) {
-      const available = ['view', 'route', 'route-link', 'repeat', 'repeat-shift', 'review-offers', 'receipt-find',
+      const available = ['view', 'run-recap', 'route', 'route-link', 'repeat', 'repeat-shift', 'review-offers', 'receipt-find',
         'open-receipt', 'outfit-trip', 'resume-packing', 'find', 'inspect-pearl', 'turn', 'practice', 'practice-find', 'practice-grade'];
       for (const control of root.querySelectorAll('[data-act]')) {
         if (!available.includes(control.dataset.act)) control.disabled = true;
@@ -148,6 +167,13 @@ export function startCareerUI(store, params) {
     }
     drawPearls();
     showClock();
+    if (!flightTimer && !state.activity && !store.problem && (view === 'drop' || view === 'ascent')) {
+      flightTimer = setTimeout(() => {
+        flightTimer = null;
+        if (view === 'drop') navigate('port');
+        else if (view === 'ascent') handle['dock-slingback'](store.state.slingback?.arrival);
+      }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 350 : 1850);
+    }
     if (view === 'lift' && liftRun && !liftRun.verdict && !liftRun.finished) {
       detachLift = mountLift(root, liftRun.attempt, effects, (outcome, trace, ticks) => {
         const { id, practice } = liftRun;
@@ -166,7 +192,7 @@ export function startCareerUI(store, params) {
 
   function showClock() {
     const run = store.state.activity;
-    if (run?.kind !== 'crew') return;
+    if (run?.kind !== 'crew' || !run.endAt) return;
     const seconds = Math.max(0, Math.ceil((run.endAt - Date.now()) / 1000));
     const clock = root.querySelector('[data-shift-clock]');
     if (clock) clock.textContent = seconds
@@ -179,7 +205,7 @@ export function startCareerUI(store, params) {
   function tick() {
     showClock();
     const run = store.state.activity;
-    if (run?.kind !== 'crew' || Date.now() < run.endAt) return;
+    if (run?.kind !== 'crew' || !run.endAt || Date.now() < run.endAt) return;
     if (horn !== run.id) {
       horn = run.id;
       effects.play('horn');
@@ -204,6 +230,19 @@ export function startCareerUI(store, params) {
 
   const handle = {
     view: (id) => navigate(id),
+    'start-slingback': (manifest) => dispatch({ type: 'startSlingback', manifest }, () => {
+      route = 'local';
+      packed = packDefault();
+      selected.clear();
+      effects.play('depart');
+      navigate('drop');
+    }),
+    'board-pod': () => confirmLeave('Cast off for the freighter?', 'Your freight will be sealed and scored aboard.',
+      'Board the pod', () => dispatch({ type: 'boardPod' })),
+    'dock-slingback': (id) => {
+      if (id) dispatch({ type: 'dockSlingback', id: Number(id) }, () => navigate('recap', String(id)));
+    },
+    'run-recap': (id) => navigate('recap', id),
     'report-nest': (id) => dispatch({ type: 'reportNest', id }, () => effects.play('scan')),
     'crew-coins': (id) => dispatch({ type: 'claimCrewAward', id }, () => effects.play('sale')),
     'crew-pearl'(value) {
@@ -382,7 +421,10 @@ export function startCareerUI(store, params) {
     const active = store.state.activity?.id;
     const settled = previousActivity && !active;
     previousActivity = active;
-    if (settled) navigate('receipt');
+    if (store.state.slingback?.arrival && view !== 'ascent') {
+      effects.play('horn');
+      navigate('ascent');
+    } else if (settled) navigate('receipt');
     else if (liftRun && !liftRun.practice && receiptById(liftRun.id)?.lift?.outcome !== 'attempting') {
       navigate('receipt', null, liftRun.id);
     }

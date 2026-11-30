@@ -79,3 +79,95 @@ In 1,600 matched fresh-cell Blackridge scans per tool, the Hand resonator reveal
 Meret Vale offered a share on 25 of 36 shifts. On nine of those shifts a qualifying pearl beat the 64-coin share at ordinary appraisal. Commodore Kest offered a share on 26 of 36 shifts. On three, a pearl beat the 85-coin alternative at appraisal. Dealer orders and collection goals can change the choice.
 
 The first tally tuning often caught a careful touch drag when the second lamp moved faster than the pearl could follow diagonally. Slowing the sweep gave players time to read both gaps. The regression suite compares careful and rushed movement over fixed seeds at security 1, 3, and 5. The Chromium touch run checks rehearsal, a clean lift at security 5, a caught lift, a reload during an attempt, and both patron rewards. The tested caught attempt cost 29 standing on a shift that earned 15. An early-career test verifies that standing earned later repays any shortfall.
+
+## Fresh-career pacing and the slingback
+
+I ran 500 fresh careers on production commit 312a0bc and the same 500 seed and policy combinations on crew-contract preview commit a8d29e7. Each build had 100 careers per style. Learning, steady, and expert gesture policies varied errors and recovery time. An outing was one solo expedition or crew job that returned to port. The policies used real routes, board offers, tools, and orders. The model executed the actual search, harvest, sale, and settlement actions. The gesture solver knows the harvest anatomy and deliberately injects errors. Its clock adds modeled travel, menu, and decision time. Physical-player times and willingness to replay still need observation.
+
+### Where new progression runs out
+
+A mechanical milestone was a case, supply, or tool upgrade, or access to a new route or contract through standing. The plateau begins at the last such gain, once at least eight later outings produce none. Visits, new orders, distinct contracts, and pearl kinds were also recorded. Every career ran for 46 outings. I extended the 44 careers that still made mechanical gains in their last eight outings to 64. All then had an observed plateau. Compact histories produced byte-identical timelines to complete histories in ten matched careers per build.
+
+| Play style | Production median final milestone | Crew preview median final milestone |
+| --- | ---: | ---: |
+| Bulk solo | 18 outings · 43 min | 22 outings · 54 min |
+| Dealer orders | 15 outings · 29 min | 24 outings · 54 min |
+| Keep one of each kind | 26 outings · 43 min | 34 outings · 66 min |
+| Crew-focused | 34 outings · 66 min | 13 outings · 32 min |
+| Mixed solo and crew | 15 outings · 32 min | 17 outings · 31 min |
+| **All styles** | **19 outings · 40 min** | **22 outings · 49 min** |
+
+The middle half reached the last mechanical milestone at outings **16–29** on production and **16–26** on the preview. The median career first went six consecutive outings without a mechanical milestone by outing **23** or **25**, respectively. The crew-only policies kept buying personal gear, so production’s 34-outing median includes spending after the final crew invitation. The preview’s higher crew payouts shortened that spending runway while adding distinct jobs and patron rewards. The styles also responded to the new standing gates, so the version comparison includes those choices.
+
+By outing 46 nearly everyone had fully upgraded gear, while 36% on production and 38% on the preview had recorded all 14 pearl kinds. In the initial 46-outing sample, 67% and 59%, respectively, recorded another kind after their final observed mechanical milestone. Liquid value typically grew by roughly another 4,000 coins after the plateau in the careers confirmed by that checkpoint. The treasure and trading tail has few remaining uses for the proceeds. The keep-one-of-each policy also exposed an opening issue. After three outings 26% still had zero coins and their starter case. The median second slot took nine outings, compared with two for most trading and mixed careers.
+
+### Deadline trials
+
+I ran 100 fresh careers for each of nine timed conditions. Each reserved 45 seconds for boarding. The policy used past harvest times to decide if it could fit another outing or specimen. The last column charges 1.5× modeled action time against the budget while preserving the base crew horn rules.
+
+| Deadline | Median safe outings, production / crew preview | Qualified for Blackridge, production / crew preview | Qualified on slower crew preview |
+| --- | ---: | ---: | ---: |
+| 15 min | 8 / 8 | 36% / 40% | — |
+| 20 min | 11 / 11 | 66% / 69% | — |
+| 25 min | 13 / 13 | 83% / 83% | 50% |
+| 30 min | — | — | 71% |
+| 35 min | — | — | 81% |
+
+At 25 minutes, 22% on production and 32% on the preview had documented an exceptional pearl. On the preview, 23% earned a patron’s share, including 17 of the 20 crew-focused careers. About 88% of the untimed careers were in the field when that boarding cutoff arrived. With the deadline-aware policy, five preview and six production careers missed it. Fewer than 1% of untimed careers had reached their eventual mechanical plateau at that cutoff. A short shift ends while there are still meaningful ways to improve. To reach the median preview career’s last mechanical milestone took about 49 modeled minutes.
+
+### What the freight receipt should score
+
+1. **Extracted value.** Show coins banked plus the appraisal of still-owned pearls at boarding. Spending reduces the wallet. Credit a pearl once as value sold or value aboard, and show gear investment separately.
+2. **Extraction craft.** Show attempts, pristine and sound recoveries, ruined specimens, and the best pearl. Use all attempts and require a small sample for full credit. Track documented kinds and owned kinds.
+3. **Declared objective.** Let a signed manifest reward distinct trade orders, a diverse personal haul, or distinct crew jobs and verified reports. Standing opens these opportunities. Repeating the same payment or reporting common traces alone should earn limited objective credit.
+
+A provisional 100-point comparison allocated 35 to extracted value, 25 to craft, and 40 to the strongest goal bucket. Value was capped at a 500-coin equivalent. Craft divided pristine plus 0.65 times sound by attempts plus four. The goal buckets were distinct orders up to six, retained kinds up to ten, or standing up to 75. At 25 minutes on the preview, median scores across the five styles ranged from 25–98 for coin alone and 66–88 on the combined scale. The combined score brought orders, collecting, crew, and mixed careers closer together. Bulk still scored lowest. A prototype should give bulk a distinct objective and have players declare their charter before playing. The experiment let each career take its best bucket afterward. Use the same timer, difficulty rules, and seed within a competitive board.
+
+### How the deadline could matter
+
+Test a **25-minute slingback shift**, a **35-minute relaxed shift**, and a **15-minute express challenge** as a separate mode. The persistent career serves the longer gear and collection arcs. These trial lengths use modeled time. Watch where physical players reach the first meaningful upgrade and what they do at the final nest.
+
+The film’s freighter announces a final slingback pass and the end of service. Put that dispatch on the port board. The player signs a freight manifest and receives a boarding slot. Show the return allowance before departure and make it depend on the ground. A late scan on Blackridge should use more of the escape margin than a walk to Local Ground. The final boarding call should leave a visible choice at the next nest. Leave with the case, risk one more extraction, or retreat with the survey trace. An on-time latch produces a receipt that names the goal achieved, cargo delivered, and opportunity left behind. If the window closes, mark the current haul as unshipped and honor cargo already checked in. [Prospect dialogue transcript](https://transcripts.foreverdreaming.org/viewtopic.php?t=144542)
+
+For a human trial, record who leaves early voluntarily, who takes a specimen after the warning, who considered the consequence clear, and who chooses another manifest. The modeled improvement at 35 minutes for slower play warrants testing it alongside 25.
+
+### Reproduce the study
+
+The default horizon is 46 outings. Split a run with the shards and shard arguments. Enable full-history to keep archived state. The indices argument takes a JSON array for follow-up careers. Deadline, boarding, and pace configure an offline deadline trial. This evaluation adds no timer to the game.
+
+~~~sh
+git worktree add --detach /tmp/aurelac-eval-main 312a0bc
+git worktree add --detach /tmp/aurelac-eval-crew a8d29e7
+mkdir -p /tmp/aurelac-eval-results
+node scripts/evaluate-career.mjs --source=/tmp/aurelac-eval-main --count=500 --output=/tmp/aurelac-eval-results/main-0.json
+node scripts/evaluate-career.mjs --source=/tmp/aurelac-eval-crew --count=500 --output=/tmp/aurelac-eval-results/crew-0.json
+node scripts/evaluate-career.mjs --source=/tmp/aurelac-eval-crew --count=100 --deadline=25 --output=/tmp/aurelac-eval-results/timed-crew-25.json
+python scripts/summarize-careers.py /tmp/aurelac-eval-results
+~~~
+
+## Implemented 200-unit slingback
+
+The ship releases a parcel-class pod on the inbound pass and takes it back on the pickup pass. The pickup lamps advance on committed work. The original 15-, 20-, 25-, and 30-minute calibrations are in [slingback-time-units.csv](slingback-time-units.csv).
+
+The first 600 full slingbacks reached a 14-outing median in 23.4 modeled minutes. 399 reached full manifest credit. The second pass added two clearance units per outing to the calibrated route cost and raised the trade, collection, and crew objectives. Extracted-value points use a square-root scale, capped at 500 coin-equivalent, to give smaller hauls some value on the scorecard. Every passage still uses the 200-unit window.
+
+| Final playtest style | Full passages | Median outings | Median modeled minutes | Median score |
+| --- | ---: | ---: | ---: | ---: |
+| Bulk solo | 120 | 12 | 22.1 | 70 |
+| Dealer orders | 120 | 13 | 20.1 | 76 |
+| Collection | 120 | 16 | 19.2 | 78 |
+| Crew | 120 | 10 | 20.5 | 83 |
+| Mixed | 120 | 13 | 20.0 | 68 |
+| **All** | **600** | **12** | **20.5** | **74** |
+
+The middle half took 19.2–22.1 modeled minutes. All 600 filed a score through the same mission actions as the app. Full manifest credit fell to 99, and 461 qualified for Blackridge. The crew path can earn standing faster, while keeping specimens to fill a collection delays sales and preserves its path to a high score. A bulk run can improve by finding a third productive ground. The simulation injects handling errors and uses modeled decision delays. Chromium touch checks cover the first departure, reloads, all-red launch after closing the final case, the ranked recap, and parked career restoration.
+
+The opening, transit art, and dispatch wording draw on the Green Moon guide’s route diagram and the film’s pickup and latch vocabulary. [Prospecting guide](https://chatgpt.com/space/page_4b477d5814148191b38d358d447f4819) · [Prospect dialogue transcript](https://transcripts.foreverdreaming.org/viewtopic.php?t=144542)
+
+~~~sh
+mkdir -p playtest-results/slingback
+for shard in 0 1 2 3; do
+  node scripts/evaluate-career.mjs --slingback --count=600 --shards=4 --shard="$shard" --output="playtest-results/slingback/flight-$shard.json"
+done
+python scripts/summarize-careers.py playtest-results/slingback --slingback
+~~~

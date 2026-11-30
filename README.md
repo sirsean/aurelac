@@ -17,6 +17,10 @@ While the dev or preview server is running, use `npm run test:browser` to exerci
 
 ## Play the career
 
+The opening freighter offers four **Slingback** manifests. Sign one to start a fresh drop with a 200-unit pickup window. The pickup lamps advance as you book passage, scan, or commit a specimen. The second pass takes your pod back to Central and files your score in the ship’s local flight log. **Open career** takes you to the persistent port career. Slingbacks park that career until the pod returns.
+
+The original calibration is recorded in [slingback-time-units.csv](docs/slingback-time-units.csv). Run `npm run test:slingback-browser` to exercise detachment, the pickup lamps, launch, and the flight log through the touch UI.
+
 From port, choose **Solo**, **Local Ground**, and **Depart**. Search, inspect the first node, then harvest and pack the pearl. Review the return receipt and take the haul to the dealer. The first pristine broad pearl can fund the second case slot.
 
 The **Contracts** board rotates on return from solo and crew work. Harvest fixers issue supplies and set terms for volume, clarity, or rarity. Survey fixers provide a resonator and pay for the traces you report. A harvest receipt lists the haul and any patron’s share you earned. Before your next outing you may try once to slip a pearl past the tally lamps. Rehearsals carry no stake. A real attempt gives up an open patron’s offer, and getting caught costs more standing than the shift earned.

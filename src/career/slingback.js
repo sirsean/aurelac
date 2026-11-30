@@ -1,0 +1,139 @@
+import { CONTRACTS, ORDERS, ROUTES } from './content.js';
+import { gradeOf, offerFor } from './economy.js';
+import { PEARL_KINDS } from './pearls.js';
+import { visibleCandidates } from './survey.js';
+
+export const SLINGBACK_BUDGET = 200;
+export const PASSAGE_UNITS = { local: 2, flats: 3, deep: 4, vermilion: 5, blackridge: 6 };
+const CLEARANCE_UNITS = 2;
+export const MINIMUM_PASSAGE_WINDOW = PASSAGE_UNITS.local + CLEARANCE_UNITS + 1;
+export const BENCH_QUOTAS = { survey: 4, freight: 5, jeweler: 2, scrap: 4, tarn: 4, ledger: 5, crown: 5 };
+
+export const MANIFESTS = {
+  cargo: { name: 'Independent cargo', primary: 16, secondary: 3, terms: 'Pack sixteen pearls of your own across three grounds.' },
+  trade: { name: 'Dealer dispatch', primary: 8, secondary: 3, terms: 'Fill eight different posted orders across three kinds of reward.' },
+  collection: { name: 'Specimen consignment', primary: 10, terms: 'Bring ten different pearl kinds aboard, including a rare or exceptional specimen.' },
+  crew: { name: 'Hired hands', primary: 6, secondary: 16, shares: 4, terms: 'Complete work for six fixers and file sixteen traces or earn four patron’s shares.' },
+};
+
+export function newSlingback(id, manifest, seed) {
+  return { id, manifest, seed, costs: { passage: 0, scan: 0, harvest: 0, lift: 0, standby: 0 },
+    orders: [], gearInvestment: 0, chemicalSpend: 0 };
+}
+
+export function remainingWindow(state) {
+  const run = state.slingback?.run;
+  return run ? SLINGBACK_BUDGET - Object.values(run.costs).reduce((sum, cost) => sum + cost, 0) : Infinity;
+}
+
+export function extractionUnits(encounter) {
+  const hard = encounter.presentation === 'tight' || encounter.shell === 'rare' || encounter.condition === 'dry';
+  return hard ? 4 : 3;
+}
+
+export function passageUnits(route) {
+  return PASSAGE_UNITS[route] + CLEARANCE_UNITS;
+}
+
+export function passagePossible(state, route, contract) {
+  const minimum = contract && CONTRACTS[contract].role !== 'scout' ? 3 : 1;
+  return remainingWindow(state) >= passageUnits(route) + minimum;
+}
+
+export function missionCharge(state, { type, route, contract, id }) {
+  if (!state.slingback?.run) return null;
+  if (type === 'depart' && Object.hasOwn(PASSAGE_UNITS, route)) return ['passage', passageUnits(route)];
+  if (type === 'hire' && Object.hasOwn(CONTRACTS, contract)) return ['passage', passageUnits(CONTRACTS[contract].route)];
+  if (type === 'search') return ['scan', 1];
+  if (type === 'beginLift') return ['lift', 1];
+  if (type === 'take') {
+    const specimen = visibleCandidates(state.activity).find((node) => node.id === id);
+    if (specimen) return ['harvest', extractionUnits(specimen)];
+  }
+  return null;
+}
+
+export function recordMissionAction(state, before, action) {
+  const run = state.slingback.run;
+  const spent = before.wallet - state.wallet;
+  if (action.type === 'buyCase' || action.type === 'buyKit' || action.type === 'equip') run.gearInvestment += spent;
+  if (action.type === 'buyDose') run.chemicalSpend += spent;
+  if (action.type === 'beginLift') state.receipts.at(-1).windowUnits++;
+  if (action.type === 'fillOrder') {
+    const { template } = before.orders.find(({ id }) => id === action.id);
+    run.orders.push(template);
+  }
+}
+
+const unique = (values) => [...new Set(values.filter(Boolean))];
+const ratio = (value, target) => Math.min(1, value / target);
+const specimenGrades = ['pristine', 'sound', 'clouded', 'ruined'];
+
+function manifestScore(manifest, stats) {
+  const { primary, secondary, shares } = MANIFESTS[manifest];
+  if (manifest === 'cargo') return 28 * ratio(stats.soloPearls, primary) + 12 * ratio(stats.productiveGrounds, secondary);
+  if (manifest === 'trade') return 30 * ratio(stats.orderKinds, primary) + 10 * ratio(stats.rewardKinds, secondary);
+  if (manifest === 'collection') return 30 * ratio(stats.ownedKinds, primary) + 10 * Number(stats.rareAboard);
+  return 26 * ratio(stats.fixers, primary) + 14 * Math.max(ratio(stats.traces, secondary), ratio(stats.shares, shares));
+}
+
+function rewardKind(id) {
+  const order = ORDERS[id];
+  if (order.gear) return 'gear';
+  if (order.standing) return 'standing';
+  if (order.flat) return 'bounty';
+  return 'premium';
+}
+
+export function sealManifest(state, reason) {
+  const { run } = state.slingback;
+  const cargo = Object.values(state.pearls);
+  const aboard = cargo.filter(({ status }) => status === 'dealer' || status === 'kept');
+  const finds = Object.values(state.journal);
+  const grades = Object.fromEntries(specimenGrades.map((grade) => [grade, 0]));
+  for (const find of finds) {
+    if (find.appraisal) grades[gradeOf(find.appraisal)]++;
+    else if (find.outcome === 'ruined' || find.outcome === 'Abandoned') grades.ruined++;
+  }
+  const attempts = Object.values(grades).reduce((sum, count) => sum + count, 0);
+  const best = finds.filter(({ appraisal }) => appraisal && gradeOf(appraisal) !== 'ruined')
+    .sort((a, b) => offerFor(b.appraisal) - offerFor(a.appraisal) || b.appraisal.clarity - a.appraisal.clarity)[0];
+  const trips = state.receipts.filter(({ kind }) => kind === 'solo');
+  const jobs = state.receipts.filter(({ kind }) => kind === 'crew');
+  const stats = {
+    soloPearls: trips.reduce((sum, trip) => sum + trip.finds.length, 0),
+    productiveGrounds: unique(trips.filter(({ finds }) => finds.length).map(({ route }) => route)).length,
+    orderKinds: unique(run.orders).length,
+    rewardKinds: unique(run.orders.map(rewardKind)).length,
+    ownedKinds: unique(aboard.map(({ appraisal }) => appraisal.kind)).length,
+    rareAboard: aboard.some(({ appraisal }) => ['Rare', 'Exceptional'].includes(PEARL_KINDS[appraisal.kind]?.rarity)),
+    fixers: unique(jobs.filter(({ totals }) => totals.accepted > 0).map(({ contract }) => contract)).length,
+    traces: jobs.filter(({ terms }) => terms.role === 'scout').reduce((sum, receipt) => sum + receipt.totals.accepted, 0),
+    shares: jobs.filter(({ award }) => award?.status === 'coins' || award?.status === 'pearl').length,
+  };
+  const aboardValue = aboard.reduce((sum, pearl) => sum + pearl.offer, 0);
+  const components = {
+    value: Math.round(35 * Math.sqrt(ratio(state.wallet + aboardValue, 500))),
+    craft: Math.round(25 * (grades.pristine + 0.65 * grades.sound) / (attempts + 4)),
+    manifest: Math.round(manifestScore(run.manifest, stats)),
+  };
+  return {
+    id: run.id, manifest: run.manifest, seed: run.seed, reason, costs: { ...run.costs },
+    score: Object.values(components).reduce((sum, points) => sum + points, 0), components, stats,
+    wallet: state.wallet, aboardValue, grades, attempts, standing: state.reputation, debt: state.standingDebt,
+    routes: unique(trips.map(({ route }) => route)), orders: run.orders, discoveries: unique(finds.map(({ appraisal }) => appraisal?.kind)),
+    gearInvestment: run.gearInvestment, chemicalSpend: run.chemicalSpend,
+    tradeProceeds: cargo.reduce((sum, pearl) => sum + (pearl.proceeds ?? 0), 0),
+    fares: trips.reduce((sum, trip) => sum + trip.terms.fare, 0),
+    best: best && { appraisal: best.appraisal, seed: best.seed, offer: offerFor(best.appraisal) },
+    cargo: aboard.map(({ appraisal, offer, status }) => ({ kind: appraisal.kind, grade: gradeOf(appraisal), offer, status })),
+    outings: state.receipts.map((receipt) => receipt.kind === 'solo'
+      ? { name: ROUTES[receipt.route].name, kind: 'solo', count: receipt.finds.length, coins: receipt.realized, units: receipt.windowUnits }
+      : { name: receipt.terms.name, kind: receipt.terms.role, count: receipt.totals.accepted, coins: receipt.totals.pay,
+        units: receipt.windowUnits, share: receipt.award?.status, lift: receipt.lift?.outcome }),
+  };
+}
+
+export function rankedSlings(state) {
+  return [...(state.slingback?.log ?? [])].sort((a, b) => b.score - a.score || a.id - b.id);
+}

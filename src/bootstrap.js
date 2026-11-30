@@ -1,10 +1,16 @@
 import './style.css';
 import './career/career.css';
 import './career/contracts.css';
+import './career/slingback.css';
+import { updateSlingbackGauge } from './career/slingback-view.js';
 import { openCareerStore } from './career/store.js';
 
 const params = new URLSearchParams(location.search);
 const store = await openCareerStore();
+const gauge = document.querySelector('#slingback-gauge');
+const updateGauge = () => updateSlingbackGauge(gauge, store.state);
+updateGauge();
+store.subscribe(updateGauge);
 const alert = document.querySelector('#career-save-status');
 const retry = alert.querySelector('button');
 function showSaveStatus() {
