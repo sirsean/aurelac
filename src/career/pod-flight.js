@@ -17,7 +17,7 @@ const flights = {
       [0.46, '', 'pod-rattle'],
       [0.64, 'Clearing ahead. Keep the filters sealed.', 'pod-rattle'],
       [0.78, '', 'pod-rattle'],
-      [0.84, 'Brace for ground contact.', 'pod-release'],
+      [0.84, 'Brace for ground contact.'],
       [0.91, 'Down on the Green.', 'pod-impact'],
     ],
   },
@@ -28,8 +28,8 @@ const flights = {
       [0.09, 'Burn confirmed. Hold the case down.', 'pod-ignition'],
       [0.33, '', 'pod-rattle'],
       [0.48, 'Climbing out of the Green. Keep those straps on.', 'pod-rattle'],
-      [0.68, 'Clear of the air. Central has us in the latch queue.', 'pod-release'],
-      [0.89, 'Latch captured. Stand by to file your freight.', 'pod-impact'],
+      [0.68, 'Clear of the air. Central has us in the latch queue.'],
+      [0.89, 'Latch captured. Stand by to file your freight.', 'pod-dock'],
     ],
   },
 };
@@ -87,7 +87,7 @@ export function mountPodFlight(figure, effects, settings, finish) {
     set('shake-x', `${movement * (Math.sin(elapsed * 37) * 3 + Math.sin(elapsed * 15) * 5)}px`);
     set('shake-y', `${movement * (Math.cos(elapsed * 30) * 4 + Math.sin(elapsed * 11) * 5)}px`);
     set('shake-roll', `${movement * (Math.sin(elapsed * 18) * 0.6 + Math.sin(elapsed * 6) * 0.5)}deg`);
-    cabin?.load(shake, elapsed);
+    cabin?.load(shake);
   }
 
   function pauseIfObscured() {
@@ -111,7 +111,7 @@ export function mountPodFlight(figure, effects, settings, finish) {
     while (signal < signals.length && progress >= signals[signal][0]) {
       const [, message, cue] = signals[signal++];
       if (message) status.textContent = message;
-      effects.play(cue);
+      if (cue) effects.play(cue);
     }
     draw(progress);
     if (progress < 1) frame = requestAnimationFrame(tick);
@@ -132,7 +132,11 @@ export function mountPodFlight(figure, effects, settings, finish) {
     if (alive) frame = requestAnimationFrame(tick);
   });
   return {
-    refreshAudio() { if (elapsed < seconds) refreshAudio(); },
+    refreshAudio() {
+      if (elapsed >= seconds) return;
+      if (!cabin && settings.sound && navigator.userActivation?.hasBeenActive) startAudio();
+      else refreshAudio();
+    },
     stop() {
       alive = false;
       cancelAnimationFrame(frame);

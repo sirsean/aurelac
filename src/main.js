@@ -100,9 +100,10 @@ export function startBench({ store, mode, effects, settings, onAscent }) {
   const materialCues = {
     cut: 'cut', 'blade-drag': 'drag', nick: 'tear', wet: 'spray',
     peeled: 'release', piece: 'release', tear: 'tear', 'dry-tear': 'tear', 'reverse-tear': 'tear',
-    'cut-part': 'fold', 'blister-cut': 'fold', 'acid-nick': 'tear', rupture: 'rupture',
-    'blister-lifted': 'release', 'pearl-revealed': 'release', seated: 'case', rim: 'rim',
-    'coating-wiped': 'wipe', 'pearl-clean': 'wipe',
+    'cut-part': 'fold', 'blister-cut': 'fold', 'acid-nick': 'acid-leak', rupture: 'rupture',
+    'blister-lifted': 'blister-out', 'pearl-revealed': 'blister-out',
+    'blister-in-husk': 'grip-snag', seated: 'pearl-seat', rim: 'rim',
+    'coating-wiped': 'wipe', 'coating-undercoat': 'wipe', 'pearl-clean': 'pearl-ready',
   };
   const toolChanges = new Set(['pearl-revealed', 'pearl-clean', 'seated', 'rim', 'tray', 'rupture']);
 
@@ -292,7 +293,7 @@ export function startBench({ store, mode, effects, settings, onAscent }) {
       </select>`;
     supplies.querySelector('select').addEventListener('change', ({ target }) => {
       finishGesture();
-      commit({ type: 'selectGrade', id: runId, chemical, grade: target.value });
+      if (commit({ type: 'selectGrade', id: runId, chemical, grade: target.value })) effects.play('kit-load');
     });
   }
 
@@ -318,6 +319,7 @@ export function startBench({ store, mode, effects, settings, onAscent }) {
         if (drill) return true;
         const run = store.state.activity;
         if (run?.kind === 'solo' && !run.packed[chemical][grade]) {
+          effects.play('pump-empty');
           if (Object.values(run.packed[chemical]).some(Boolean)) {
             report(`${GRADES[grade].name} ${CHEMICALS[chemical]} is empty. Switch grades.`);
           } else {
@@ -450,13 +452,16 @@ export function startBench({ store, mode, effects, settings, onAscent }) {
   });
 
   function sprayFazer(time) {
-    effects.play('spray');
+    effects.play('fazer');
     renderer.splash(gesture.sprayContact, time, 'fazer');
     report(messages.fazer);
   }
 
   function reportHarvestInteraction(result) {
-    if (materialCues[result]) effects.play(materialCues[result]);
+    if (result === 'blister-attached') {
+      if (!gesture.snagged) effects.play('grip-snag');
+      gesture.snagged = true;
+    } else if (materialCues[result]) effects.play(materialCues[result]);
     if (result === 'pearl-revealed' && !reducedMotion) {
       revealStart = performance.now();
       report('The last blister comes free.');
@@ -473,7 +478,7 @@ export function startBench({ store, mode, effects, settings, onAscent }) {
     const caught = !gesture.finished && pull?.catch && pull.load >= 0.14;
     if (result === 'cut' && gesture.bunch > 0.18) effects.play('drag');
     else if (materialCues[result]) effects.play(materialCues[result]);
-    else if (caught && !gesture.caught) effects.play('drag');
+    else if (caught && !gesture.caught) effects.play('grip-snag');
     gesture.caught = Boolean(caught);
     if (result === 'peeled' || result === 'piece') {
       renderer.detach(pull);
@@ -530,6 +535,7 @@ export function startBench({ store, mode, effects, settings, onAscent }) {
     if (next === tool || !Object.hasOwn(toolHints[harvest.stage], next)) return;
     finishGesture();
     tool = next;
+    effects.play('tool-pick');
     updateTool();
     note.textContent = tool === 'wipe' && pearlIsClean(harvest)
       ? 'Roll the clean pearl under the work light.'
@@ -573,7 +579,9 @@ export function startBench({ store, mode, effects, settings, onAscent }) {
     nodeSelect.focus();
   });
   onBenchPress(lightButton, () => {
+    effects.activate();
     harvest.light = !harvest.light;
+    effects.play('work-light');
     if (harvest.light && !pearlIsClean(harvest)) {
       report('The work light shows coating still on the pearl.');
     }
@@ -608,7 +616,8 @@ export function startBench({ store, mode, effects, settings, onAscent }) {
     const appraisal = storeHarvest(harvest);
     if (!appraisal) return;
     harvest.light = !harvest.rupture;
-    if (!practice) commit({ type: 'finish', id: runId, bench: benchSnapshot() });
+    const saved = practice || commit({ type: 'finish', id: runId, bench: benchSnapshot() });
+    if (saved && appraisal.outcome !== 'Ruined') effects.play('case');
     showAppraisal(appraisal);
     appraisalHeading.focus();
     persist();
@@ -649,6 +658,7 @@ export function startBench({ store, mode, effects, settings, onAscent }) {
     if (practice) startNode(replay?.seed ?? COMMON_NODE.seed);
     else report('The saved specimen could not be opened. Return to port to review it.');
   }
+  effects.setAmbience('bench');
 
   for (const name of ['sound', 'haptics']) {
     const input = document.querySelector(`#${name}`);

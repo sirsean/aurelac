@@ -6,6 +6,7 @@ import { applyCareer, createCareer } from '../src/career/model.js';
 import { extractionUnits, remainingWindow } from '../src/career/slingback.js';
 import { CAREER_KEY } from '../src/career/store.js';
 import { harvestWithGestures } from './fixtures/career-harvest.mjs';
+import { observeRecordedAudio } from './fixtures/recorded-audio.mjs';
 
 const url = process.env.AURELAC_TEST_URL ?? 'http://127.0.0.1:3000';
 const browser = await chromium.launch({
@@ -24,20 +25,11 @@ const cabin = (direction) => page.getByText(direction, { exact: true });
 
 try {
   await mkdir('playtest-results/slingback', { recursive: true });
+  const audio = await observeRecordedAudio(page);
   const parked = createCareer(57);
   parked.wallet = 73;
   await page.addInitScript(({ key, snapshot }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(snapshot));
-    const makeOscillator = AudioContext.prototype.createOscillator;
-    AudioContext.prototype.createOscillator = function () {
-      const oscillator = makeOscillator.call(this);
-      const start = oscillator.start.bind(oscillator);
-      oscillator.start = (...args) => {
-        if (this.state === 'running') window.cabinHeard = (window.cabinHeard ?? 0) + 1;
-        start(...args);
-      };
-      return oscillator;
-    };
   }, { key: CAREER_KEY, snapshot: parked });
   for (const path of ['?bench=legacy', '?bench=career', '?view=field', '?view=port', '?view=dealer']) {
     await page.goto(new URL(path, url).href);
@@ -53,9 +45,11 @@ try {
   await press('Flight log');
   await heading('No manifests filed').waitFor();
   await press('Freighter');
+  await audio.ready('ledger-stamp');
 
   await press('Sign Independent cargo and detach');
   await heading('Drop to the Green').waitFor();
+  await audio.heard('ledger-stamp');
   assert.ok((await snapshot()).slingback.run.inbound);
   await page.goto(new URL('?view=field&bench=career', url).href);
   await heading('Drop to the Green').waitFor();
@@ -65,9 +59,10 @@ try {
   const farMoon = await moonSize();
   await cabin('Coming through the upper air. Hold the straps.').waitFor();
   assert.ok(await moonSize() > farMoon * 1.8);
-  await page.waitForFunction(() => window.cabinHeard >= 1);
+  await audio.heard('cabin', 'pod-rattle');
   await page.screenshot({ path: 'playtest-results/slingback/drop-phone.png', fullPage: true });
   await cabin('Down on the Green.').waitFor();
+  await audio.heard('pod-impact');
   assert.equal(await flight.evaluate((element) => element.style.getPropertyValue('--ground-opacity')), '1');
   await page.screenshot({ path: 'playtest-results/slingback/touchdown-phone.png', fullPage: true });
   await heading('Prospecting port').waitFor();
@@ -110,6 +105,9 @@ try {
   await page.reload();
   await heading('Harvest bench').waitFor();
   assert.equal(await lights('red').count(), 12);
+  await press('Field guide');
+  await audio.ready('case', 'horn', 'pod-ignition', 'pod-dock');
+  await page.locator('#guide').getByRole('button', { name: 'Close' }).tap();
   await press('Close case');
   await heading('Slingback').waitFor();
   const liftStart = Date.now();
@@ -120,11 +118,13 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Enable cabin audio' }).isVisible(), false);
   await cabin('Climbing out of the Green. Keep those straps on.').waitFor();
   assert.ok(await moonSize() < nearMoon);
-  assert.ok(await page.evaluate(() => window.cabinHeard >= 2), 'The engine and ignition should play on the final-case return');
+  await audio.heard('cabin', 'case', 'horn', 'pod-ignition');
   await cabin('Clear of the air. Central has us in the latch queue.').waitFor();
   assert.ok(await moonSize() < nearMoon / 2);
   await page.screenshot({ path: 'playtest-results/slingback/ascent-phone.png', fullPage: true });
   await heading('Manifest filed').waitFor();
+  await audio.heard('pod-dock');
+  assert.ok(!(await audio.played()).includes('pod-impact'));
   assert.ok(Date.now() - liftStart >= 10500);
   assert.equal(await page.locator('#slingback-gauge').isVisible(), false);
   state = await snapshot();
@@ -148,6 +148,7 @@ try {
   await press('Board the pod early');
   await page.locator('dialog[open] [value="confirm"]').tap();
   await heading('Slingback').waitFor();
+  assert.ok(!(await audio.played()).includes('horn'));
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(new URL('?bench=practice&view=port', url).href);
   await heading('Slingback').waitFor();

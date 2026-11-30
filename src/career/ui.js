@@ -127,6 +127,7 @@ export function startCareerUI(store, params, effects, settings) {
     const receipt = receiptById(params.get('receipt'));
     const repeatTrip = receipt?.kind === 'solo' && receipt.route === route ? receipt : null;
     Object.assign(settings, state.settings);
+    effects.setAmbience(inFlight ? null : shipView ? 'freighter' : state.activity ? 'field' : 'port');
     if (inFlight && transit?.view === view && transit.id === flightId) {
       transit.playback.refreshAudio();
       if (transit.finished && !store.problem) arrive();
@@ -249,17 +250,17 @@ export function startCareerUI(store, params, effects, settings) {
       route = 'local';
       packed = packDefault();
       selected.clear();
-      effects.play('depart');
+      effects.play('ledger-stamp');
       navigate('drop');
     }),
     'board-pod': () => confirmLeave('Cast off for the freighter?', 'Your freight will be sealed and scored aboard.',
       'Board the pod', () => dispatch({ type: 'boardPod' })),
     'run-recap': (id) => navigate('recap', id),
-    'report-nest': (id) => dispatch({ type: 'reportNest', id }, () => effects.play('scan')),
+    'report-nest': (id) => dispatch({ type: 'reportNest', id }, () => effects.play('ledger-stamp')),
     'crew-coins': (id) => dispatch({ type: 'claimCrewAward', id }, () => effects.play('sale')),
     'crew-pearl'(value) {
       const [id, pearl] = value.split('|');
-      dispatch({ type: 'claimCrewAward', id, pearl }, () => effects.play('case'));
+      dispatch({ type: 'claimCrewAward', id, pearl }, () => effects.play('pearl-stow'));
     },
     'rehearse-lift'(value) {
       const [id, pearl] = value.split('|');
@@ -304,7 +305,9 @@ export function startCareerUI(store, params, effects, settings) {
         navigate('field');
       });
     },
-    search: (cell) => dispatch({ type: 'search', cell: Number(cell) }, () => effects.play('scan')),
+    search: (cell) => dispatch({ type: 'search', cell: Number(cell) }, () => {
+      if (!store.state.slingback?.arrival) effects.play(store.state.activity?.candidate ? 'scan-hit' : 'scan');
+    }),
     pass: (id) => dispatch({ type: 'pass', id }),
     take: (id) => dispatch({ type: 'take', id }, () => goToBench('career')),
     resume: () => goToBench('career'),
@@ -319,7 +322,10 @@ export function startCareerUI(store, params, effects, settings) {
     },
     leave() {
       const run = store.state.activity;
-      const leave = () => dispatch({ type: 'leave', confirmed: true }, () => navigate('receipt'));
+      const leave = () => dispatch({ type: 'leave', confirmed: true }, () => {
+        if (!store.state.slingback?.arrival) effects.play('ledger-stamp');
+        navigate('receipt');
+      });
       if (!run.working) leave();
       else confirmLeave('Abandon this specimen?', run.kind === 'crew'
         ? 'The crew records this specimen as ruined. Its lost standing will appear on the receipt.'
@@ -329,19 +335,25 @@ export function startCareerUI(store, params, effects, settings) {
       effects.play('depart');
       navigate('field');
     }),
-    'buy-case': () => dispatch({ type: 'buyCase', capacity: store.state.capacity + 1 }),
+    'buy-case': () => dispatch({ type: 'buyCase', capacity: store.state.capacity + 1 }, () => effects.play('gear-fit')),
     'buy-kit'(value) {
-      dispatch({ type: 'buyKit', tier: Number(value) }, () => { packed = packDefault(packed, true); });
+      dispatch({ type: 'buyKit', tier: Number(value) }, () => {
+        packed = packDefault(packed, true);
+        effects.play('gear-fit');
+      });
     },
     equip(value) {
       const [kind, id] = value.split('/');
-      dispatch({ type: 'equip', kind, id, buy: true });
+      dispatch({ type: 'equip', kind, id, buy: true }, () => effects.play('gear-fit'));
     },
     'buy-dose'(value) {
       const [chemical, grade] = value.split('/');
-      dispatch({ type: 'buyDose', chemical, grade });
+      dispatch({ type: 'buyDose', chemical, grade }, () => effects.play('kit-load'));
     },
-    keep: (id) => dispatch({ type: 'keep', id }, () => unselectPearl(id)),
+    keep: (id) => dispatch({ type: 'keep', id }, () => {
+      unselectPearl(id);
+      effects.play('pearl-stow');
+    }),
     sell: (id) => dispatch({ type: 'sell', id }, () => {
       unselectPearl(id);
       effects.play('sale');
@@ -356,7 +368,7 @@ export function startCareerUI(store, params, effects, settings) {
       dispatch({ type: 'fillOrder', id, items }, () => {
         selected.delete(id);
         for (const item of items) unselectPearl(item);
-        effects.play('sale');
+        effects.play(store.state.lastOrder?.coins ? 'sale' : 'ledger-stamp');
       });
     },
     'decline-order': (id) => dispatch({ type: 'declineOrder', id }, () => selected.delete(id)),
@@ -403,6 +415,7 @@ export function startCareerUI(store, params, effects, settings) {
     const next = packed[chemical][grade] + amount;
     if (next >= 0 && next <= limit && Object.values(packed[chemical]).reduce((sum, n) => sum + n, amount) <= kit.limit) {
       packed[chemical][grade] = next;
+      effects.play('kit-load');
       render();
     }
   }
@@ -431,7 +444,7 @@ export function startCareerUI(store, params, effects, settings) {
     const settled = previousActivity && !active;
     previousActivity = active;
     if (store.state.slingback?.arrival && view !== 'ascent') {
-      effects.play('horn');
+      if (store.state.slingback.log.at(-1)?.reason === 'window') effects.play('horn');
       navigate('ascent');
     } else if (settled) navigate('receipt');
     else if (liftRun && !liftRun.practice && receiptById(liftRun.id)?.lift?.outcome !== 'attempting') {

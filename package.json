@@ -11,6 +11,7 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 3000 --strictPort",
     "test": "node --test",
+    "audio:generate": "node scripts/generate-audio.mjs",
     "deploy": "node scripts/deploy.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:career-browser": "node tests/career-browser.mjs",

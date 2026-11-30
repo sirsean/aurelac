@@ -7,6 +7,7 @@ import { STONE } from '../src/blade.js';
 import { CASE_CENTER, COATING_PATCHES, PEARL_CENTER, RUPTURE_DURATION, blisterFold, createHarvest, openBlisters } from '../src/harvest.js';
 import { COMMON_NODE, NODES, nodeCode } from '../src/nodes.js';
 import { beginGesture, createSpecimen, moveGesture, peelFront, peelHandle } from '../src/specimen.js';
+import { observeRecordedAudio } from './fixtures/recorded-audio.mjs';
 
 const baseUrl = process.env.AURELAC_TEST_URL ?? 'http://127.0.0.1:3000';
 const executablePath = process.env.AURELAC_CHROMIUM
@@ -146,7 +147,9 @@ async function touchPath(page, send, positions, result) {
 
 async function checkFit(page) {
   const viewport = page.viewportSize();
-  const tray = await page.locator('.tool-tray').boundingBox();
+  const toolTray = page.locator('.tool-tray');
+  await toolTray.waitFor({ state: 'visible' });
+  const tray = await toolTray.boundingBox();
   assert.ok(tray.y + tray.height <= viewport.height);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
   for (const tool of await page.locator('[data-tool]:visible').all()) {
@@ -450,6 +453,7 @@ try {
   const touch = await browser.newPage({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3,
   });
+  const touchAudio = await observeRecordedAudio(touch);
   const touchErrors = await setUp(touch, '/?playtest=starter');
   await checkFit(touch);
   await expectIntact(touch);
@@ -464,6 +468,7 @@ try {
   await swipe(wetSweep);
   await expectStatus(touch, 'fold is glossy');
   await selectTool(touch, 'Grip', 'touch');
+  await touchAudio.ready('grip-snag', 'blister-out', 'rupture');
 
   const first = await boardPoint(touch, handle());
   const second = await boardPoint(touch, { x: 256, y: 259 });
@@ -472,6 +477,7 @@ try {
   await send('touchStart', [{ ...first, id: 1 }, { ...second, id: 2 }]);
   await send('touchMove', [{ ...safePull, id: 1 }, { ...second, id: 2 }]);
   await expectStatus(touch, 'caught on the husk');
+  await touchAudio.heard('grip-snag');
   await send('touchCancel', []);
 
   // Resize while the blade is down. The stroke should end without extending the slit.
@@ -519,6 +525,7 @@ try {
   await selectTool(touch, 'Grip', 'touch');
   await swipe([firstBlister.center, { x: firstBlister.center.x, y: 117 }, { x: firstBlister.center.x, y: 65 }]);
   await expectStatus(touch, 'The pearl is showing through');
+  await touchAudio.heard('blister-out');
   await selectTool(touch, 'Blade', 'touch');
   const failureCanvas = touch.locator('#specimen');
   const shellPatch = () => failureCanvas.evaluate((canvas, board) => {
@@ -530,6 +537,7 @@ try {
   await swipe([
     tissuePoint(blister, -12), tissuePoint(blister, 12), tissuePoint(blister, -12),
   ], 'Gas escapes into the opening');
+  await touchAudio.heard('rupture');
   assert.ok(await touch.getByRole('button', { name: 'Blade' }).isDisabled());
   assert.deepEqual(await shellPatch(), shellBefore);
   const recordLoss = touch.getByRole('button', { name: 'Record loss' });
@@ -546,6 +554,7 @@ try {
   await recordLoss.tap();
   await touch.locator('#appraisal').waitFor({ timeout: 1600 });
   assert.equal(await touch.locator('#appraisal [data-appraisal="outcome"]').textContent(), 'Ruined');
+  assert.ok(!(await touchAudio.played()).includes('case'));
   assert.equal(await failureCanvas.evaluate((canvas) => canvas.toDataURL()), residueFrame);
   await touch.reload();
   assert.equal(await touch.locator('#appraisal [data-appraisal="outcome"]').textContent(), 'Ruined');

@@ -9,12 +9,14 @@ import { CAREER_KEY } from '../src/career/store.js';
 import { visibleCandidates } from '../src/career/survey.js';
 import { harvestWithGestures } from './fixtures/career-harvest.mjs';
 import { landedSlingback } from './fixtures/landed-slingback.mjs';
+import { observeRecordedAudio } from './fixtures/recorded-audio.mjs';
 
 const url = process.env.AURELAC_TEST_URL ?? 'http://127.0.0.1:3000';
 const browser = await chromium.launch({
   executablePath: process.env.AURELAC_CHROMIUM ?? (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined),
 });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+const audio = await observeRecordedAudio(page);
 const touch = await page.context().newCDPSession(page);
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
@@ -42,6 +44,7 @@ async function testSurvey() {
   await page.reload();
   assert.deepEqual((await saved()).crewBoard, fresh.crewBoard);
   await tap('Take survey job');
+  await audio.ready('scan-hit', 'ledger-stamp');
   await page.getByRole('heading', { name: 'Channel Soundings' }).waitFor();
   assert.equal(await page.locator('.survey-grid button').count(), 16);
   const state = await saved();
@@ -53,6 +56,7 @@ async function testSurvey() {
     }
   }
   await tap('Return to port');
+  await audio.heard('scan-hit', 'ledger-stamp');
   await page.getByRole('heading', { name: 'Filed traces' }).waitFor();
   const returned = await saved();
   assert.ok(returned.receipts.at(-1).totals.accepted > 0);
@@ -174,6 +178,7 @@ try {
     throw error;
   });
   const lifted = await saved();
+  await audio.heard('lift-clear');
   assert.equal(lifted.pearls[pearl].origin, 'lifted');
   assert.equal(lifted.receipts.at(-1).award.status, 'forfeited');
   assert.equal(lifted.reputation, charter.reputation);
@@ -184,6 +189,7 @@ try {
   await movePearl(false);
   await page.locator('.lift-verdict[data-lift-outcome="caught"]').waitFor();
   const caught = await saved();
+  await audio.heard('lift-caught');
   assert.ok(caught.reputation < 75 && caught.reputation < charter.reputation);
   assert.equal(caught.pearls[pearl], undefined);
   assert.equal(await button('Try to lift').count(), 0);

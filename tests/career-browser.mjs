@@ -3,19 +3,21 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { BOARD, layoutFor, between, point } from '../src/geometry.js';
-import { CASE_CENTER, PEARL_CENTER, blisterFold } from '../src/harvest.js';
+import { CASE_CENTER, PEARL_CENTER, blisterFold, pearlIsClean } from '../src/harvest.js';
 import { applyCareer, emptyStock } from '../src/career/model.js';
 import { eligibleForOrder, orderTotal } from '../src/career/economy.js';
 import { CAREER_KEY } from '../src/career/store.js';
 import { peelHandle, peelFront } from '../src/specimen.js';
 import { harvestWithGestures, lastContact } from './fixtures/career-harvest.mjs';
 import { landedSlingback } from './fixtures/landed-slingback.mjs';
+import { observeRecordedAudio } from './fixtures/recorded-audio.mjs';
 
 const url = process.env.AURELAC_TEST_URL ?? 'http://127.0.0.1:3000';
 const browser = await chromium.launch({
   executablePath: process.env.AURELAC_CHROMIUM ?? (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined),
 });
 const page = await browser.newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+const audio = await observeRecordedAudio(page);
 const cdp = await page.context().newCDPSession(page);
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
@@ -119,9 +121,14 @@ async function harvestOne({ crew = false, salvage = false } = {}) {
   await tool('Case');
   await touch(Array.from({ length: 12 }, (_, index) => between(PEARL_CENTER, CASE_CENTER, index / 11)));
   await status('sits flat');
+  await tap('Work light');
+  const clean = pearlIsClean((await working()).harvest);
   const close = await button('Close case').boundingBox();
   assert.ok(close.y + close.height <= page.viewportSize().height);
   await tap('Close case');
+  await audio.heard('tool-pick', 'spray', 'blister-out', 'fazer', 'pearl-seat', 'work-light', 'case');
+  if (clean) await audio.heard('pearl-ready');
+  else assert.ok(!(await audio.played()).includes('pearl-ready'));
   const outcome = await page.locator('#appraisal [data-appraisal="outcome"]').textContent();
   await screenshot(crew ? 'crew-appraisal' : 'solo-appraisal');
   await tap('Continue');
@@ -368,7 +375,9 @@ try {
   assert.equal((await saved()).wallet, 0);
   await screenshot('loadout');
   await tap('Depart');
+  await audio.ready('scan-hit');
   await page.getByRole('button', { name: /^Scan A1,/ }).tap();
+  await audio.heard('scan-hit');
   await page.locator('.encounter-node img').evaluate((image) => image.decode());
   await screenshot('encounter');
   const encounter = (await saved()).activity.candidate;
@@ -378,6 +387,7 @@ try {
   const solo = await harvestOne();
   assert.equal((await saved()).activity.cargo.length, 1);
   await tap('Return to port');
+  await audio.heard('ledger-stamp');
   await tap('Review dealer offers');
   await page.reload();
   await page.getByRole('heading', { name: 'Dealer', exact: true }).waitFor();
@@ -386,11 +396,13 @@ try {
   assert.ok(first.offer >= 18, `First browser offer ${first.offer} from ${solo.outcome}`);
   await tap('Keep in collection');
   await tap('Sell for ' + first.offer + ' coins');
+  await audio.heard('pearl-stow', 'sale');
   await page.reload();
   assert.equal((await saved()).wallet, first.offer);
   await tap('Port');
   await tap(/^Outfitter /);
   await tap('Fit 2 slots');
+  await audio.heard('gear-fit');
   const after = await saved();
   assert.equal(after.capacity, 2);
   assert.equal(after.wallet, first.offer - 18);

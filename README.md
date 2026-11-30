@@ -47,7 +47,7 @@ Run `npm run test:career-browser` alongside the regular harvest regression suite
 - The renderer clips deeper tissue to the opening and animates recoil. Append `?debug=1` to see opening width, hit regions, and pull load. [render.js](src/render.js)
 - Curated specimen geometry, intrinsic pearl properties, and blister timing live in node profiles. Blade wear is shared across harvests. The save module restores the active bench and appends one collection record per successful run. [nodes.js](src/nodes.js) · [blade.js](src/blade.js) · [save.js](src/save.js)
 - The browser controller handles tool selection, pointer capture, cancellation, resizing, and the field guide. It maps CSS pixels to the tray, even when a finger moves past the canvas. [main.js](src/main.js)
-- Optional tool feedback synthesizes short material sounds and uses the browser vibration API where available. [feedback.js](src/feedback.js)
+- Tool feedback plays ElevenLabs recordings and uses the browser vibration API where available. [feedback.js](src/feedback.js)
 
 The source pages define the milestone gates, the inked specimen art, and the in-world terminology and order of operations. [Gameplay specification](https://chatgpt.com/space/page_6c29719eb03c81918cc830afdc78cc83) · [Art direction](https://chatgpt.com/space/page_963f32e48dd08191b1b68d933026e251) · [Prospecting guide](https://chatgpt.com/space/page_4b477d5814148191b38d358d447f4819)
 
@@ -60,6 +60,17 @@ The guide uses the nest cutaway and broad husk. The appraisal uses the case line
 The original Green Moon Regular OTF by Jay Lucien supplies the A in the masthead mark, guide lettering, and stamps. The mark is a generated print design with the font glyph rasterized over the red disc. The browser-tab versions are 16 px and 32 px PNGs of the same mark. Barlow keeps titles, controls, and game numbers readable. The fonts and the Barlow license are bundled in [public/fonts](public/fonts). [Green Moon art direction](https://chatgpt.com/space/page_963f32e48dd08191b1b68d933026e251)
 
 The canvas fits the space between the specimen selector and tool dock. The dock reserves the finishing row for all stages and moves alongside the board on short, wide screens. The pearl reveal is a presentation transition. Saves resume directly at the prep bench after the final blister, and reduced motion uses the same immediate handoff.
+
+## Generate game audio
+
+Bind `ELEVENLABS_API_KEY` as a secret in the generation environment with Sound Effects access. Generate one cue to try the key, or generate the complete set.
+
+```sh
+npm run audio:generate -- fold
+npm run audio:generate
+```
+
+The generator writes MP3s to `public/audio/` and updates `src/audio-library.json`. Existing clips are reused by default. To replace a particular clip, run `npm run audio:generate -- --replace fold`. Commit the audio and catalog together. The browser mixes the bundled recordings and crossfades ambience between the freighter, port, field, and bench. The pod’s engine bed rises with turbulence. [ElevenLabs Sound Effects API](https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert)
 
 ## Deploy to Cloudflare
 

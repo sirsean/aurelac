@@ -34,6 +34,7 @@ const practice = !inFlight && (mode === 'practice' || params.has('playtest'));
 const career = !inFlight && mode === 'career' && store.state.slingback?.run && store.state.activity?.working;
 const settings = createFeedbackSettings(store.state.settings);
 const effects = createFeedback(settings);
+document.addEventListener('click', effects.activate, { capture: true });
 
 async function openCareer() {
   const { startCareerUI } = await import('./career/ui.js');
@@ -51,6 +52,7 @@ async function openCareer() {
         store.dispatch({ type: 'preferences', name, value: control.checked });
       } catch {
         control.checked = settings[name] = store.state.settings[name];
+        if (name === 'sound') effects.activate();
       }
     });
   }

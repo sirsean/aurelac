@@ -74,7 +74,7 @@ export function mountLift(root, attempt, feedback, onFinish) {
   function finish() {
     stop();
     table.dataset.liftOutcome = game.outcome;
-    feedback.play(game.outcome === 'lifted' ? 'case' : 'lift-caught');
+    feedback.play(game.outcome === 'lifted' ? 'lift-clear' : 'lift-caught');
     verdictTimer = setTimeout(() => onFinish(game.outcome, trace, game.tick), 420);
   }
 
