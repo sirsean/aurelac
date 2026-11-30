@@ -603,6 +603,7 @@ export function startBench({ store, mode, effects, settings, onAscent }) {
 
   onBenchPress(closeButton, () => {
     if (harvest.stage === 'ruined' && !lossReady()) return;
+    effects.activate();
     finishGesture();
     const appraisal = storeHarvest(harvest);
     if (!appraisal) return;

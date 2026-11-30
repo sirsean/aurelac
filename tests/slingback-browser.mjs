@@ -120,6 +120,7 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Enable cabin audio' }).isVisible(), false);
   await cabin('Climbing out of the Green. Keep those straps on.').waitFor();
   assert.ok(await moonSize() < nearMoon);
+  assert.ok(await page.evaluate(() => window.cabinHeard >= 2), 'The engine and ignition should play on the final-case return');
   await cabin('Clear of the air. Central has us in the latch queue.').waitFor();
   assert.ok(await moonSize() < nearMoon / 2);
   await page.screenshot({ path: 'playtest-results/slingback/ascent-phone.png', fullPage: true });
