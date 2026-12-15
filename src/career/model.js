@@ -13,17 +13,16 @@ import { liftPenalty, muster, patronOffer, rotateCrew, shiftTotals, surveyGrades
 import { LIFT_WINDOW, liftRadius, replayLift } from './lift.js';
 import { BENCH_QUOTAS, MANIFESTS, MINIMUM_PASSAGE_WINDOW, missionCharge, newSlingback, passagePossible, passageUnits,
   recordMissionAction, remainingWindow, sealManifest } from './slingback.js';
+import { buyShare, commission, grantGear, holdFor, inStock, prepareDrop, refitPod, settleFreight, validateLoad } from './freight.js';
+import { canChart, commitRoad, resolveRoad, roadIncident, sweep } from './roads.js';
+import { CareerRuleError, requireRule } from './rules.js';
 
+export { CareerRuleError };
 export { shiftTotals } from './contracts.js';
 
 export const CAREER_VERSION = 2;
 
-export class CareerRuleError extends Error {}
-
 const valid = (object, key) => Object.hasOwn(object, key);
-function requireRule(condition, message) {
-  if (!condition) throw new CareerRuleError(message);
-}
 
 export function emptyStock() {
   return Object.fromEntries(Object.keys(CHEMICALS).map((chemical) => [
@@ -182,6 +181,7 @@ function changeStanding(state, delta) {
 
 function finishSolo(state) {
   const trip = state.activity;
+  if (roadIncident(state)) return;
   const used = trip.used;
   for (const chemical of Object.keys(CHEMICALS)) {
     for (const grade of ['standard', 'premium']) state.locker[chemical][grade] += trip.packed[chemical][grade];
@@ -189,6 +189,10 @@ function finishSolo(state) {
   for (const id of trip.cargo) state.pearls[id].status = 'dealer';
   state.receipts.push({
     id: trip.id, kind: 'solo', route: trip.route, terms: trip.terms, condition: trip.condition, seed: trip.seed,
+    capacity: trip.capacity ?? state.capacity,
+    ...(trip.incident ? { incident: trip.incident } : {}),
+    ...(trip.salvage && trip.cargo.length ? { salvage: trip.salvage } : {}),
+    ...(trip.extraSalvage && trip.cargo.length >= 3 ? { extraSalvage: trip.extraSalvage } : {}),
     packing: trip.outbound, used, finds: trip.cargo, searches: trip.terms.searches - trip.remaining,
     decisions: trip.decisions, gross: trip.cargo.reduce((sum, id) => sum + state.pearls[id].offer, 0),
     realized: 0, trackedGoal: settledGoal(state, trip),
@@ -375,11 +379,6 @@ function replaceOrder(state, order) {
   postOrders(state);
 }
 
-function grantGear(state, kind, id) {
-  if (kind === 'blade') state.gear.blades[id] = 0;
-  else state.gear[`${kind}s`].push(id);
-}
-
 function closeCandidates(state, activity, taken) {
   for (const node of visibleCandidates(activity)) {
     if (node.id !== taken) state.journal[node.id].outcome = 'Passed';
@@ -419,21 +418,23 @@ function returnToFreighter(state, reason) {
     receipt.award.status = 'coins';
   }
   const entry = sealManifest(state, reason);
+  const hold = settleFreight(state, entry);
   const settings = state.settings;
   const revision = state.revision;
   replaceCareer(state, { ...ship.parked, settings, revision,
-    slingback: { serial: ship.serial, log: [...ship.log, entry], arrival: entry.id } });
+    slingback: { serial: ship.serial, hold, log: [...ship.log, entry], arrival: entry.id } });
 }
 
 function launchIfWindowClosed(state) {
   const window = remainingWindow(state);
-  if (window >= MINIMUM_PASSAGE_WINDOW || state.activity?.working || state.receipts.at(-1)?.lift?.outcome === 'attempting') return;
+  if (window >= MINIMUM_PASSAGE_WINDOW || state.activity?.incident || state.activity?.working || state.receipts.at(-1)?.lift?.outcome === 'attempting') return;
   if (state.activity) {
     // A survey report is already paid for by its scan.
     if (window || state.activity.terms.role === 'scout' && state.activity.candidate) return;
     if (state.activity.kind === 'solo') {
       closeCandidates(state, state.activity);
       finishSolo(state);
+      if (state.activity?.incident) return;
     } else finishShift(state);
   }
   state.slingback.run.costs.standby += window;
@@ -441,7 +442,33 @@ function launchIfWindowClosed(state) {
 }
 
 const actions = {
-  startSlingback(state, { manifest, seed }) {
+  refitPod,
+  buyShare(state, { manifest }) {
+    buyShare(state, manifest);
+  },
+
+  commission(state, { key }) {
+    commission(state, key);
+  },
+
+  loadPod(state, { load }) {
+    requireRule(!state.slingback?.run && state.slingback?.hold, 'Load the pod on the freighter.');
+    validateLoad(state, load);
+    state.slingback.plan = load;
+  },
+
+  sweep(state) {
+    port(state);
+    checkTallyRoom(state);
+    sweep(state);
+  },
+
+  crossRoad(state, { choice }) {
+    resolveRoad(state, choice, remainingWindow(state));
+    finishSolo(state);
+  },
+
+  startSlingback(state, { manifest, seed, load }) {
     requireRule(!state.slingback?.run && !state.slingback?.arrival, 'Finish the current passage before making another drop.');
     requireRule(valid(MANIFESTS, manifest), 'Choose a freight manifest.');
     requireRule(seed === undefined || Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff, 'Invalid passage seed.');
@@ -449,7 +476,9 @@ const actions = {
     const serial = (slingback?.serial ?? 0) + 1;
     const passageSeed = seed ?? (parked.rng ^ Math.imul(serial, 0x9e3779b9)) >>> 0;
     replaceCareer(state, { ...createCareer(passageSeed), settings: parked.settings, revision: parked.revision,
-      slingback: { serial, log: slingback?.log ?? [], parked, run: newSlingback(serial, manifest, passageSeed) } });
+      slingback: { serial, hold: holdFor(state), log: slingback?.log ?? [], parked, run: newSlingback(serial, manifest, passageSeed) } });
+    prepareDrop(state, load ?? slingback?.plan);
+    state.crewBoard = muster(state);
   },
 
   landSlingback(state, { id }) {
@@ -474,20 +503,22 @@ const actions = {
     port(state);
     checkTallyRoom(state);
     requireRule(valid(ROUTES, route), 'Choose a listed route.');
+    requireRule(canChart(state, ROUTES[route]), 'Fit the Channel permit on the freighter first.');
     requireRule(state.reputation >= ROUTES[route].required, `This ground requires ${ROUTES[route].required} standing.`);
     const terms = structuredClone(ROUTES[route]);
-    terms.searches = routeSearches(terms, state.capacity);
+    terms.searches = routeSearches(terms, state.capacity, state.slingback?.run?.partner);
     spend(state, terms.fare);
     const packed = transferKit(state, packing);
     const activity = newActivity(state, 'solo');
     const first = state.soloTrips++ === 0;
     state.activity = {
-      ...activity, route, terms, seed: activity.rng, condition: state.offers[route].condition, packed,
+      ...activity, route, terms, capacity: state.capacity, seed: activity.rng, condition: state.offers[route].condition, packed,
       outbound: structuredClone(packed), cargo: [], remaining: terms.searches,
       scanner: state.gear.scanner, scanned: [], alternates: [],
       first: first && route === 'local', observation: null,
-      ...(state.slingback?.run ? { windowStart: remainingWindow(state) + passageUnits(route) } : {}),
+      ...(state.slingback?.run ? { windowStart: remainingWindow(state) + passageUnits(route, state) } : {}),
     };
+    if (state.slingback?.run) commitRoad(state);
     for (const chemical of Object.keys(CHEMICALS)) {
       state.activity.selected[chemical] = Object.keys(GRADES).find((grade) => packed[chemical][grade]) ?? 'basic';
     }
@@ -518,7 +549,8 @@ const actions = {
     const found = random(trip) < chance || guaranteed;
     trip.candidate = found ? drawNode(state, families, guaranteed) : null;
     trip.alternates = [];
-    for (let echo = 1; found && echo < scanner.echoes; echo++) {
+    const echoes = scanner.echoes + Number(!scouting && state.slingback?.run?.partner === 'collection');
+    for (let echo = 1; found && echo < echoes; echo++) {
       if (random(trip) < chance * (echo === 1 ? 0.75 : 0.55)) trip.alternates.push(drawNode(state, families));
     }
     trip.decisions.push(`Scanned ${cellName(size, target)}`);
@@ -625,11 +657,12 @@ const actions = {
       ...activity, contract, route: terms.route, terms, condition: state.offers[terms.route].condition,
       seed: activity.rng,
       ...(state.slingback?.run ? (scouting ? {} : { quota: BENCH_QUOTAS[contract] }) : { endAt: now + terms.seconds * 1000 }),
-      ...(state.slingback?.run ? { windowStart: remainingWindow(state) + passageUnits(terms.route) } : {}),
+      ...(state.slingback?.run ? { windowStart: remainingWindow(state) + passageUnits(terms.route, state, true) } : {}),
       results: [], selected: { diffuser: 'standard', fazer: 'standard' },
       brief: terms.briefs[Math.floor(random(activity) * terms.briefs.length)],
       ...(scouting ? { scanner: terms.scanner, scanned: [], remaining: route.searches } : {}),
     };
+    if (state.slingback?.run) commitRoad(state);
     if (!scouting) updateQueue(state, now);
   },
 
@@ -685,6 +718,7 @@ const actions = {
     requireRule(price && capacity === state.capacity + 1, 'Only the next case size is available.');
     spend(state, price);
     state.capacity++;
+    state.slingback?.run?.frames?.push('case/' + capacity);
   },
 
   buyKit(state, { tier }) {
@@ -694,6 +728,7 @@ const actions = {
     requireRule(next && tier === nextTier, 'Only the next supply kit is available.');
     spend(state, next.price);
     state.kitTier = tier;
+    state.slingback?.run?.frames?.push('kit/' + tier);
   },
 
   equip(state, { kind, id, buy = false }) {
@@ -703,6 +738,7 @@ const actions = {
     requireRule(valid(catalog, id), 'Choose a listed tool.');
     if (!ownsGear(state, kind, id)) {
       requireRule(buy, 'Buy this tool before equipping it.');
+      requireRule(inStock(state, kind, id), 'That tool isn’t in this shipment.');
       spend(state, catalog[id].price);
       grantGear(state, kind, id);
     }
@@ -751,6 +787,7 @@ const actions = {
     for (const [index, pearl] of pearls.entries()) sell(state, pearl,
       (premium ? pearl.offer : 0) + perPearl + (index < pool % pearls.length ? 1 : 0), 'commission', reward.coins > 0);
     const standing = state.reputation;
+    if (state.slingback?.run?.partner === 'trade') reward.standing = (reward.standing ?? 0) + 2;
     const standingRepaid = reward.standing ? changeStanding(state, reward.standing) : 0;
     if (reward.gear) grantGear(state, ...reward.gear);
     state.lastOrder = { template: order.template, ...reward,
@@ -803,6 +840,8 @@ const actions = {
 
 export function applyCareer(state, action, now = Date.now()) {
   requireRule(valid(actions, action.type), 'Unknown career action.');
+  requireRule(!state.activity?.incident || ['crossRoad', 'preferences'].includes(action.type),
+    'Get through the return road before continuing.');
   requireRule(!state.slingback?.run?.inbound || ['landSlingback', 'preferences'].includes(action.type),
     'Wait for the pod to touch down first.');
   requireRule(!state.slingback?.arrival || ['dockSlingback', 'preferences'].includes(action.type),
@@ -834,7 +873,7 @@ export function applyCareer(state, action, now = Date.now()) {
 }
 
 export function applyGameAction(state, action, now) {
-  requireRule(state.slingback?.run || state.slingback?.arrival || ['startSlingback', 'preferences'].includes(action.type),
+  requireRule(state.slingback?.run || state.slingback?.arrival || ['startSlingback', 'refitPod', 'commission', 'buyShare', 'loadPod', 'preferences'].includes(action.type),
     'Sign a manifest on the freighter before you go to work.');
   return applyCareer(state, action, now);
 }

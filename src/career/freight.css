@@ -1,0 +1,123 @@
+.freight-strip {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.3fr) auto;
+  align-items: center;
+  gap: 14px;
+  margin: 16px 0 22px;
+  border: 1px solid var(--ink);
+  border-left: 6px solid var(--red-dark);
+  background: var(--stock) url('/art/paper-grain.png');
+  padding: 13px 16px;
+}
+.freight-strip h2 { font-size: clamp(1.55rem,4vw,2rem); }
+.freight-strip .eyebrow { margin-bottom: 5px; }
+.freight-manifests > p { margin: 0; }
+.freight-manifests .career-columns { align-items: stretch; }
+.freight-manifest h3 {
+  font: 800 1.6rem/1 var(--heading);
+  text-transform: uppercase;
+}
+.bonus-job, .road-report {
+  display: block;
+  padding: 5px 8px;
+  border-left: 3px solid var(--ink);
+  background: #d6ab493b;
+  font-size: .93rem;
+}
+.freight-manifest .bonus-job { width: 100%; margin: auto 0 12px; }
+.freight-manifest button { margin: 0; }
+.freight-credit { border-top: 4px solid var(--ink); }
+.freight-credit .eyebrow { margin-top: 0; }
+.road-report { border-color: var(--red-dark); }
+.pod-refit img { width: 100%; height: auto; border: 1px solid; }
+.pod-refit summary { padding: 13px 0; cursor: pointer; font-weight: bold; }
+.pod-refit .reset-button, .road-stock .reset-button { flex: none; padding-inline: 8px; font-size: .76rem; }
+.pod-rack > p:first-child { margin-top: 0; }
+.stake-line, .rack-line, .receiver {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pod-rack .dose-stepper button:last-child { width: 55px; font-size: .84rem; }
+.rack-line { margin-top: 14px; border-top: 1px solid; padding-top: 12px; }
+.pod-slots, .charge-strip { display: inline-flex; gap: 4px; vertical-align: middle; }
+.pod-slots i, .charge-strip i { width: 15px; height: 21px; border: 1px solid var(--ink); }
+.pod-slots .filled { background: var(--red-dark); }
+.rack-row { padding: 7px 0; border-top: 1px solid var(--rule); }
+.rack-row label { display: grid; align-items: center; grid-template-columns: minmax(83px, .7fr) minmax(0,1.3fr); gap: 6px; font-weight: 700; }
+.rack-row select { min-width: 0; width: 100%; background: transparent; border: 1px solid var(--ink); padding: 4px; min-height: 44px; }
+.rack-row select:has(option:checked:not([value=""])) { background: #dfb94854; }
+.rack-row select:focus-visible { outline: 2px solid var(--red-dark); }
+.rack-row small { display: block; margin-top: 4px; color: var(--muted); }
+.rack-row small:empty { display: none; }
+.empty-rack { padding: 12px; border: 1px dashed var(--rule); }
+.road-stock { scroll-margin-top: 42px; }
+.road-panel { padding: 10px 0; border-bottom: 1px solid var(--ink); }
+.road-panel p { margin: 8px 0 0; font-size: .93rem; }
+.receiver { flex-wrap: nowrap; }
+.receiver button { flex: none; }
+.receiver small { display: block; }
+.charge-strip { margin-inline: 5px; gap: 2px; }
+.charge-strip i { width: 8px; height: 13px; }
+.charge-strip i.filled { background: #41583c; }
+.hazard-text { color: var(--red-dark); font-weight: 700; }
+.field-chart[data-channel] .chart-port { top: 64%; }
+.chart-reading, .wreck-flag {
+  display: block;
+  font-size: .76rem;
+  font-weight: 700;
+  letter-spacing: .02em;
+  margin-top: 3px;
+  color: var(--stock);
+  background: #3f553b;
+  padding: 2px 3px;
+}
+.chart-site[data-danger] .chart-reading { color: var(--ink); background: #f3b94e; }
+.chart-site[data-danger] { outline: 2px solid var(--red-dark); }
+.wreck-flag { position: absolute; top: -19px; right: -3px; background: var(--ink); text-transform: uppercase; font-size: .69rem; }
+.road-incident { max-width: 690px; margin: auto; }
+.road-plate { overflow: hidden; height: clamp(106px,22vw,205px); position: relative; background: #662419; }
+.road-plate img { width: 100%; height: 100%; object-fit: cover; opacity: .74; filter: sepia(.45); }
+.road-plate span {
+  position: absolute; bottom: 12%; right: 6%; color: #fbc35a; background: var(--ink); padding: 5px 10px;
+  font-size: clamp(1.5rem, 6vw, 3rem); transform: rotate(-5deg);
+}
+.road-plate::after {
+  content: ''; position: absolute; inset: 0; border-block: 8px solid transparent;
+  border-image: repeating-linear-gradient(-55deg,#29231d 0 10px,#d49846 10px 20px) 10;
+}
+[data-danger="spores"] .road-plate { background: #a8952c; }
+[data-danger="spores"] .road-plate::before {
+  content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(#ffdfa099 1px, transparent 2px) 2px 0/27px 31px, radial-gradient(#ffdf90b3 2px,transparent 4px) 0 0/53px 57px;
+}
+.loss-ticket { display: flex; align-items: center; gap: 9px; border-block: 1px solid; padding: 11px 0; }
+.loss-ticket .eyebrow { margin: 0 0 3px; color: var(--red-dark); }
+.loss-ticket canvas { width: 74px; }
+.road-choices { display: grid; gap: 8px; margin: 16px 0 10px; }
+.road-choices .reset-button { white-space: normal; padding-block: 6px; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-danger="spores"] .road-plate::before { animation: wind 6s linear infinite; }
+  .chart-reading { animation: road-light .36s ease-out; }
+}
+@keyframes wind { to { background-position: 110px -62px, 159px -57px; } }
+@keyframes road-light { from { transform: scale(.7); opacity: .25; } }
+@media (max-width: 640px) {
+  .freight-strip { grid-template-columns: minmax(0, 1fr) auto; padding: 10px; gap: 9px; }
+  .freight-strip div:nth-child(2) { grid-area: 2 / 1 / 3 / -1; border-top: 1px solid var(--rule); padding-top: 8px; }
+  .freight-strip .reset-button { padding-inline: 8px; }
+  .freight-strip .eyebrow { font-size: .65rem; }
+  .field-chart:has(.chart-reading), .field-chart[data-channel] { height: 330px; }
+  .field-chart .chart-site { padding-inline: 4px; }
+  .field-chart .chart-port { max-width: 34%; }
+  .rack-row { font-size: .92rem; }
+}
+.stake-slider { width: 100%; height: 36px; margin: 3px 0 -7px; accent-color: var(--red-dark); }
+.refit-ready { display: block; margin-top: 4px; color: var(--red-dark); font-size: .89rem; }
+.pod-refit details + details { border-top: 1px solid var(--rule); }
+.rack-row select, .stake-slider { scroll-margin-block: 90px; }
+.exposure { color: var(--muted); }
+.road-advice { display: flex; align-items: center; gap: 10px; font-size: .9rem; margin-bottom: 12px; }
+.road-advice button { flex: none; padding-inline: 8px; }

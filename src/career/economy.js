@@ -1,12 +1,15 @@
 import { BLADES, ORDERS, STONES } from './content.js';
 import { PEARL_KINDS } from './pearls.js';
 import { SCANNERS } from './survey.js';
+import { WATCHES, GUARDS, DRIVES } from './equipment.js';
 
-export const GEAR = { blade: BLADES, stone: STONES, scanner: SCANNERS };
+export const GEAR = { blade: BLADES, stone: STONES, scanner: SCANNERS, watch: WATCHES, guard: GUARDS, drive: DRIVES };
+
+export const gearList = (kind) => kind === 'watch' ? 'watches' : kind + 's';
 
 export function ownsGear(state, kind, id) {
   return kind === 'blade' ? Object.hasOwn(state.gear.blades, id)
-    : (state.gear[`${kind}s`] ?? []).includes(id);
+    : (state.gear[gearList(kind)] ?? []).includes(id);
 }
 
 export function vacantOrderSlots(state) {

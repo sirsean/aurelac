@@ -13,6 +13,9 @@ import { confirmLeave, escape, goToBench } from './dom.js';
 import { freighterView, transitView, logbookView, slingbackRecap } from './slingback-view.js';
 import { slingbackView } from './slingback.js';
 import { mountPodFlight, preloadPodFlight } from './pod-flight.js';
+import { emptyLoad, holdFor, CATALOG, SHARE_PRICE, PARTNERSHIPS } from './freight.js';
+import { lockerView } from './freight-view.js';
+import { canChart } from './roads.js';
 
 export function startCareerUI(store, params, effects, settings) {
   const root = document.querySelector('#career-screen');
@@ -72,6 +75,7 @@ export function startCareerUI(store, params, effects, settings) {
   }
 
   function navigate(to, id = null, receiptId = null) {
+    const fromLocker = view === 'locker';
     to = slingbackView(store.state, to);
     if (to !== 'lift' && view === 'lift' && liftRun && !liftRun.practice
       && receiptById(liftRun.id)?.lift?.outcome === 'attempting') return;
@@ -93,7 +97,8 @@ export function startCareerUI(store, params, effects, settings) {
       dispatch({ type: 'openOrder' });
     }
     render();
-    scrollTo(0, 0);
+    if (fromLocker && to === 'freighter') root.querySelector('.freight-strip').scrollIntoView();
+    else scrollTo(0, 0);
   }
 
   function drawPearls() {
@@ -139,9 +144,11 @@ export function startCareerUI(store, params, effects, settings) {
       && (liftRun.practice || receiptById(liftRun.id)?.lift?.outcome === 'attempting')) return;
     detachLift?.();
     detachLift = null;
+    if (!canChart(state, ROUTES[route])) route = 'local';
     const routeView = !shipView && state.activity ? activityView(state) :
       ({
         freighter: () => freighterView(state),
+        locker: () => lockerView(state),
         logbook: () => logbookView(state),
         recap: () => slingbackRecap(state, inspected),
         drop: () => transitView(false),
@@ -164,6 +171,7 @@ export function startCareerUI(store, params, effects, settings) {
       ${state.standingDebt ? `<span class="standing-debt"><strong>${state.standingDebt}</strong> standing to repay</span>` : ''}
     </div>`}${warning ? `<p class="career-warning" role="status">${escape(warning)}</p>` : ''}${routeView}`;
     if (store.problem) {
+      for (const input of root.querySelectorAll('[data-rack], .stake-slider')) input.disabled = true;
       const available = ['view', 'run-recap', 'route', 'route-link', 'repeat', 'repeat-shift', 'review-offers', 'receipt-find',
         'open-receipt', 'outfit-trip', 'resume-packing', 'find', 'inspect-pearl', 'turn', 'practice', 'practice-find', 'practice-grade'];
       for (const control of root.querySelectorAll('[data-act]')) {
@@ -244,7 +252,54 @@ export function startCareerUI(store, params, effects, settings) {
     navigate('lift', null, id);
   }
 
+  const plan = () => store.state.slingback?.plan ?? emptyLoad();
+  function loadPod(load) {
+    dispatch({ type: 'loadPod', load }, () => effects.play('kit-load'));
+  }
+
+  function roadSound() {
+    const danger = store.state.activity?.incident?.danger;
+    if (danger) effects.play(danger === 'spores' ? 'acid-leak' : 'lift-caught');
+    return Boolean(danger);
+  }
+
   const handle = {
+    stake: (value) => loadPod({ ...plan(), coins: Number(value) }),
+    unload: () => loadPod(emptyLoad()),
+    'last-load'() {
+      const hold = holdFor(store.state);
+      const previous = store.state.slingback.log.at(-1).freight.load;
+      loadPod({ coins: Math.min(hold.coins, previous.coins), gear: previous.gear.filter((key) => hold.gear.includes(key)) });
+    },
+    refit: () => dispatch({ type: 'refitPod' }, () => effects.play('gear-fit')),
+    'buy-share': (manifest) => confirmLeave(`Buy into ${PARTNERSHIPS[manifest].name}?`,
+      `Pay ${SHARE_PRICE} coins from the ship account for a permanent share.`,
+      'Buy share', () => dispatch({ type: 'buyShare', manifest }, () => effects.play('ledger-stamp'))),
+    commission: (key) => confirmLeave(`Commission ${CATALOG[key].name}?`,
+      `Pay ${CATALOG[key].price} coins from the ship account. This tool can be lost on the surface.`,
+      'Commission', () => dispatch({ type: 'commission', key }, () => effects.play('gear-fit'))),
+    'shop-road'() {
+      if (view === 'receipt') route = (receiptById(params.get('receipt')) ?? store.state.receipts.at(-1)).route;
+      const repeat = view === 'receipt' ? store.state.receipts.at(-1)?.id : null;
+      navigate('outfitter', null, params.get('receipt') ?? repeat);
+      root.querySelector('#road-stock').scrollIntoView();
+    },
+    sweep: () => dispatch({ type: 'sweep' }, () => {
+      effects.play(Object.values(store.state.slingback.run.readings).some(Boolean) ? 'scan-hit' : 'scan');
+    }),
+    'cross-road'(choice) {
+      const item = CATALOG[store.state.activity.incident.gear];
+      const cross = () => dispatch({ type: 'crossRoad', choice }, () => {
+        packed = packDefault();
+        if (!store.state.slingback?.arrival) {
+          effects.play(choice === 'block' || choice === 'detour' ? 'lift-clear' : 'tear');
+          navigate('receipt');
+        }
+      });
+      if (choice === 'gear' && item.refit) {
+        confirmLeave(`Lose the ${item.name}?`, `The shipyard charges ${item.price} coins to build another.`, 'Leave it', cross);
+      } else cross();
+    },
     view: (id) => navigate(id),
     'start-slingback': (manifest) => dispatch({ type: 'startSlingback', manifest }, () => {
       route = 'local';
@@ -306,7 +361,8 @@ export function startCareerUI(store, params, effects, settings) {
       });
     },
     search: (cell) => dispatch({ type: 'search', cell: Number(cell) }, () => {
-      if (!store.state.slingback?.arrival) effects.play(store.state.activity?.candidate ? 'scan-hit' : 'scan');
+      if (roadSound()) scrollTo(0, 0);
+      else if (!store.state.slingback?.arrival) effects.play(store.state.activity?.candidate ? 'scan-hit' : 'scan');
     }),
     pass: (id) => dispatch({ type: 'pass', id }),
     take: (id) => dispatch({ type: 'take', id }, () => goToBench('career')),
@@ -323,6 +379,7 @@ export function startCareerUI(store, params, effects, settings) {
     leave() {
       const run = store.state.activity;
       const leave = () => dispatch({ type: 'leave', confirmed: true }, () => {
+        if (roadSound()) return navigate('field');
         if (!store.state.slingback?.arrival) effects.play('ledger-stamp');
         navigate('receipt');
       });
@@ -427,7 +484,25 @@ export function startCareerUI(store, params, effects, settings) {
     effects.activate();
     handle[action](button.dataset.value);
   });
+  root.addEventListener('input', ({ target }) => {
+    if (!target.matches('.stake-slider')) return;
+    root.querySelector('[data-stake]').textContent = target.value;
+    root.querySelector('[data-reserve]').textContent = holdFor(store.state).coins - Number(target.value);
+  });
   root.addEventListener('change', (event) => {
+    if (event.target.matches('.stake-slider')) {
+      handle.stake(event.target.value);
+      root.querySelector('.stake-slider')?.focus({ preventScroll: true });
+      return;
+    }
+    const family = event.target.dataset.rack;
+    if (family) {
+      const gear = plan().gear.filter((key) => !key.startsWith(family + '/'));
+      if (event.target.value) gear.push(event.target.value);
+      loadPod({ ...plan(), gear });
+      root.querySelector(`[data-rack="${family}"]`)?.focus({ preventScroll: true });
+      return;
+    }
     const { orderItem: item, orderId } = event.target.dataset;
     const order = ORDERS[store.state.orders.find(({ id }) => id === orderId)?.template];
     if (!item || !order) return;

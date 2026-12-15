@@ -1,7 +1,13 @@
 export const SCANNERS = {
   hand: { name: 'Hand resonator', price: 0, boost: 0, rare: 1, echoes: 1, detail: 'One nest per scan. Identifies the echo.' },
   dual: { name: 'Twin-coil resonator', price: 42, boost: 0.10, rare: 1.5, echoes: 2, detail: 'Stronger detection, more rare signals, up to two nests.' },
-  spectral: { name: 'Spectral array', price: 110, boost: 0.18, rare: 2.15, echoes: 3, detail: 'Up to three nests. Estimates the pearl kind from its echo.' },
+  spectral: { chance: .68, name: 'Spectral array', price: 110, boost: 0.18, rare: 2.15, echoes: 3, detail: 'Up to three nests. Estimates the pearl kind from its echo.' },
+  prism: { name: 'Prism array', price: 325, boost: .25, rare: 2.65, echoes: 3, chance: .34,
+    detail: 'Reads three nests by kind. Stronger rare echoes than Spectral.' },
+  crown: { name: 'Crown finder', price: 3800, refit: 5, boost: .18, rare: 5.2, echoes: 2,
+    detail: 'Trades range for precision. Only two echoes, with exceptional sensitivity to double echoes.' },
+  lattice: { name: 'Lattice array', price: 780, boost: .34, rare: 3.25, echoes: 4, chance: .09,
+    detail: 'Reads up to four nests by kind. Strongest double echoes.' },
 };
 
 const recoveryInterval = 4;

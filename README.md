@@ -1,6 +1,6 @@
 # Aurelac
 
-A prospecting career set on Bakhroma Green. Start at port, choose ground or book a shift, and extract **root pearls** on the overhead harvest bench. Sell or retain finds, build a kit, and earn invitations through crew work. Practice has its own bench and tool state.
+A prospecting career set on Bakhroma Green. Load a parcel pod on the freighter, choose ground or book a shift at port, and extract **root pearls** on the overhead harvest bench. Sell or retain finds, build a kit, and earn invitations through crew work. Practice has its own bench and tool state.
 
 ## Run the bench
 
@@ -17,7 +17,15 @@ While the dev or preview server is running, use `npm run test:browser` to exerci
 
 ## Play the career
 
-The opening freighter offers four **Slingback** manifests. Sign one and ride the drop pod to Bakhroma Green to start a fresh expedition with a 200-unit pickup window. The pickup lamps advance as you book passage, scan, or commit a specimen. The second pass takes your pod back to Central and files your score in the ship’s local flight log. The freighter also has a practice bench with separate saves and no expedition rewards.
+The opening freighter offers four **Slingback** manifests. Equip a pod, sign a manifest and drop to Bakhroma Green with a 200-unit pickup window. The pickup lamps advance as you book passage, scan, or commit a specimen. The second pass takes your pod back to Central and files your score in the ship’s local flight log. The freighter also has a practice bench with separate saves and no expedition rewards.
+
+**Ship locker.** Tools and coins stay safe in orbit unless you pack them. Start with three mounts and up to 90 coins. Each drop resets surface standing to the pod’s allowance, starts with free tools and clears the chemical locker. Upon return the ship services surviving equipment, buys unsold pearls at appraisal and credits the purse. Duplicate tools pay 25% of list price, rounded down. The extracted-value score excludes your original stake and scrap. A ship account lives on this browser with the flight log.
+
+**Progression.** Score at least 50 to earn a seal. The signed manifest has a separate bonus job worth another seal and a piece of hardware. Its next job stays available until completed. Three missed jobs scoring at least 50 on the same manifest trigger a quota review. After twelve jobs on a manifest, paired master jobs rotate. Pay for eight permanent refits to carry more and start with better standing. Shipyard commissions unlock at refits four, five and seven. The independent berth lets you buy a permanent stake in each line of work.
+
+**Roads.** The outfitter receives a different shipment each drop. A receiver reads all return routes for a single departure. Changing instruments draws on the same battery. Use protection, burn 18 units on a detour or accept a loss. Spores destroy the most valuable deployed tool. Bandits take the best pearl on that outing or demand 55% of the purse. With cargo, they refuse payments below 15 coins. Local Ground and crew convoys are safe. Returning with a pearl from a marked wreck delivers salvage to the ship at docking.
+
+Run `npm run test:freight-browser` against a running server for the mobile locker, map, damage and settlement checks. The [50-flight playtest](docs/freighter-playtest.md) describes the simulation, results and limits.
 
 The original calibration is recorded in [slingback-time-units.csv](docs/slingback-time-units.csv). Run `npm run test:slingback-browser` to exercise detachment, the pickup lamps, launch, and the flight log through the touch UI.
 
@@ -25,13 +33,15 @@ From port, choose **Solo**, **Local Ground**, and **Depart**. Search, inspect th
 
 The **Contracts** board rotates on return from solo and crew work. Harvest fixers issue supplies and set terms for volume, clarity, or rarity. Survey fixers provide a resonator and pay for the traces you report. A harvest receipt lists the haul and any patron’s share you earned. Before your next outing you may try once to slip a pearl past the tally lamps. Rehearsals carry no stake. A real attempt gives up an open patron’s offer, and getting caught costs more standing than the shift earned.
 
-The passage chart covers five destinations. Local Ground uses a 3 × 3 grid, Root Flats and Deep Folds use 4 × 4 grids, and the chartered grounds use 5 × 5 grids. Vermilion Shelf opens at 10 standing and Blackridge at 24. Root beds improve detection and ridges favor rare echoes. A cell adds two bands of wear whenever it is scanned, up to four. Each four scans on other grounds remove one band. The Outfitter's resonators improve detection and can reveal two or three candidates from one scan.
+The passage chart starts with five destinations. The Channel permit adds Black Channel at 40 standing. Local Ground uses a 3 × 3 grid, Root Flats and Deep Folds use 4 × 4 grids, and the chartered grounds use 5 × 5 grids. Vermilion Shelf opens at 10 standing and Blackridge at 24. Root beds improve detection and ridges favor rare echoes. A cell adds two bands of wear whenever it is scanned, up to four. Each four scans on other grounds remove one band. The Outfitter's resonators improve detection and can reveal several candidates from one scan.
 
 The Dealer posts several orders at once. **Hunt** pins an order and opens its recommended grounds on the chart. Echoes narrow the search before the pearl's kind and extraction quality are confirmed at appraisal. Orders can pay a markup, a fixed bounty, standing, or a tool. A tool order pays its listed coin equivalent if the tool is already owned.
 
 The starter supply kit holds 4 doses of each chemical. Buy kits for 8, 12, or 18 doses at the Outfitter. Each upgrade raises the number of free Basic doses at passage. The grade comparison shows how Standard and Premium change the wetting, drying, and spray window, and links to the practice bench.
 
-The version 2 career snapshot is under `aurelac.career.v2`. On first load it imports the previous bench's owned pearls, settings, blade wear, and any unfinished specimen. Original keys are preserved. An unfinished old specimen can be completed from port. Career spending and settlement commit with their resulting gear, cargo, wallet, or standing in one snapshot. Career writes use Web Locks in current browsers. One tab holds the writer lock and every write checks the revision. Practice and the practice replay links use separate working state.
+The version 2 career snapshot is under `aurelac.career.v2`. On first load it imports the previous bench's owned pearls, settings, blade wear, and any unfinished specimen. Original keys are preserved. Pre-Slingback careers remain archived. Older flights in progress can return their equipment and earnings. Already sealed scores remain unchanged. Career spending and settlement commit with their resulting gear, cargo, wallet, or standing in one snapshot. Career writes use Web Locks in current browsers. One tab holds the writer lock and every write checks the revision. Practice and the practice replay links use separate working state.
+
+[freight.js](src/career/freight.js) validates equipment, reserves the load and settles the ship account. [roads.js](src/career/roads.js) commits route hazards and resolves the return crossing. [riders.js](src/career/riders.js) defines the bonus ladders. [equipment.js](src/career/equipment.js) defines receivers, guards and transport.
 
 Content is tuned in [src/career/content.js](src/career/content.js). Routes, conditions, nest presentations, supply grades, gear, and contracts have stable IDs. [contracts.js](src/career/contracts.js) handles posting rolls and shift compensation. [lift.js](src/career/lift.js) defines the tally game and replays the input when settling a real attempt. [economy.js](src/career/economy.js) covers appraisal valuation and dealer order eligibility. [model.js](src/career/model.js) owns the validated career actions, while [store.js](src/career/store.js) owns migration and atomic browser saves. The bench takes a committed encounter and returns a terminal appraisal to the career.
 

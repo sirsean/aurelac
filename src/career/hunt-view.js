@@ -2,6 +2,7 @@ import { ORDERS, ROUTES } from './content.js';
 import { escape as e } from './dom.js';
 import { PEARL_KINDS } from './pearls.js';
 import { cellName, cellWear, SCANNERS, scannerFor, terrainAt } from './survey.js';
+import { canChart, wreckSite } from './roads.js';
 
 export function huntTarget(state) {
   const goal = state.goal;
@@ -20,15 +21,21 @@ export function huntNote(state, route) {
 
 export function routeChart(state, selected) {
   const target = huntTarget(state);
-  return `<section class="field-chart" aria-label="Expedition map">
+  const readings = state.slingback?.run?.readings;
+  const wreck = wreckSite(state);
+  return `<section class="field-chart" ${canChart(state, ROUTES.channel) ? 'data-channel' : ''} aria-label="Expedition map">
     <img src="/art/prospecting-chart.webp" width="1260" height="840" alt="">
     <span class="chart-port" style="--x:19%;--y:72%">Prospecting port</span>
     ${Object.entries(ROUTES).map(([id, route]) => {
+      if (!canChart(state, route)) return '';
+      const hazard = readings?.[id];
       const locked = state.reputation < route.required;
       const hunting = target && (target.grounds === id || target.route === id);
       return `<button type="button" class="chart-site" style="--x:${route.chart[0]}%;--y:${route.chart[1]}%"
-        data-act="route" data-value="${id}" aria-pressed="${id === selected}" ${locked ? 'data-locked' : ''} ${hunting ? 'data-hunt-site' : ''}>
+        data-act="route" data-value="${id}" ${hazard ? 'data-danger' : ''} aria-pressed="${id === selected}" ${locked ? 'data-locked' : ''} ${hunting ? 'data-hunt-site' : ''}>
         <strong>${e(route.name)}</strong><small>${locked ? `${route.required} standing` : route.fare ? `${route.fare} coins` : 'Free'}</small>
+        ${readings ? `<span class="chart-reading">${hazard === 'spores' ? '⚠ Spores' : hazard ? '⚠ Bandits' : 'Clear'}</span>` : ''}
+        ${id === wreck ? '<span class="wreck-flag">Wreck</span>' : ''}
       </button>`;
     }).join('')}
   </section>`;

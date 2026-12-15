@@ -1,5 +1,6 @@
 import { collectedPearls, loadWorkbench } from '../save.js';
 import { createCareer, applyGameAction, CAREER_VERSION, restoreHuntingFields } from './model.js';
+import { validateFreight } from './freight.js';
 import { offerFor } from './economy.js';
 import { SUPPLY_KITS } from './content.js';
 
@@ -41,6 +42,7 @@ export function readCareer(storage) {
     || !save.gear || !save.locker || !save.settings || !save.offers || !save.pearls || !save.journal || !Array.isArray(save.receipts)) {
     throw new Error('The saved career could not be read. Your existing data is still on this device.');
   }
+  validateFreight(save);
   return restoreHuntingFields({ ...save, kitTier });
 }
 

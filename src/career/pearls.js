@@ -36,7 +36,7 @@ export function pearlClue(encounter) {
   const kind = PEARL_KINDS[encounter.intrinsic?.kind];
   if (!kind) return '';
   const scanner = encounter.scanner ?? 'hand';
-  if (scanner === 'spectral') return `${kind.signal} · likely ${kind.name}`;
+  if (['spectral', 'prism', 'lattice', 'crown'].includes(scanner)) return `${kind.signal} · likely ${kind.name}`;
   return kind.signal;
 }
 

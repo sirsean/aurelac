@@ -28,6 +28,14 @@ export const ROUTES = {
     art: 'deep', ground: '#a8735d', description: 'Iron-red shelves above the channels. Red echoes are often Iron rose or Vermilion fire.',
     empty: 'The ridgeline carries the echo onward. Nothing is anchored here.',
   },
+  channel: {
+    name: 'Black Channel', fare: 58, searches: 6, chance: .56, weights: [6, 18, 76],
+    grid: 5, chart: [22, 87], required: 40, refit: 4,
+    pearls: [{ cloud: 50, reed: 50 }, { jade: 35, opal: 65 },
+      { star: 12, blood: 19, midnight: 48, eclipse: 15, aurora: 6 }],
+    art: 'deep', ground: '#5e5a67', description: 'Below the last beacon. Expect double echoes, corrosive wind and frequent raids.',
+    empty: 'The signal came from the abandoned tramway.',
+  },
   blackridge: {
     name: 'Blackridge', fare: 19, searches: 6, chance: 0.63, weights: [13, 29, 58],
     grid: 5, chart: [51, 60], required: 24,
@@ -38,8 +46,9 @@ export const ROUTES = {
   },
 };
 
-export function routeSearches(route, capacity) {
-  return capacity === 6 ? route.bulkSearches ?? route.searches : route.searches;
+export function routeSearches(route, capacity, partner) {
+  const base = capacity === 6 ? route.bulkSearches ?? route.searches : route.searches;
+  return partner === 'cargo' && route.fare ? base + 2 : base;
 }
 
 export const CONDITIONS = {
@@ -97,11 +106,14 @@ export function supplyKit({ kitTier = 0 }) {
 export const BLADES = {
   basic: { name: 'Basic blade', price: 0, wear: 1, drag: 1 },
   fine: { name: 'Fine blade', price: 30, wear: 0.75, drag: 0.75 },
-  precision: { name: 'Precision blade', price: 85, wear: 0.60, drag: 0.60 },
+  precision: { chance: .68, name: 'Precision blade', price: 85, wear: 0.60, drag: 0.60 },
+  ceramic: { name: 'Ceramic blade', price: 240, wear: .38, drag: .38, chance: .39 },
+  glass: { name: 'Volcanic glass blade', price: 595, wear: .16, drag: .16, chance: .18 },
 };
 export const STONES = {
   basic: { name: 'Basic stone', price: 0, sharpen: 1 },
-  fine: { name: 'Fine stone', price: 45, sharpen: 1.5 },
+  fine: { name: 'Fine stone', price: 45, sharpen: 1.5, chance: .8 },
+  diamond: { name: 'Diamond hone', price: 150, sharpen: 2.8, chance: .34 },
 };
 
 export const CONTRACTS = {

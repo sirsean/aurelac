@@ -2,6 +2,7 @@ import './style.css';
 import './career/career.css';
 import './career/contracts.css';
 import './career/slingback.css';
+import './career/freight.css';
 import { updateSlingbackGauge } from './career/slingback-view.js';
 import { slingbackView } from './career/slingback.js';
 import { openCareerStore } from './career/store.js';
