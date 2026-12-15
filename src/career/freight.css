@@ -121,3 +121,88 @@
 .exposure { color: var(--muted); }
 .road-advice { display: flex; align-items: center; gap: 10px; font-size: .9rem; margin-bottom: 12px; }
 .road-advice button { flex: none; padding-inline: 8px; }
+
+/* The return weigh ticket uses the same paper, ink and stock as the manifest. */
+.payload-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: .93rem;
+  border-block: 1px solid var(--rule);
+  padding: 9px 0;
+  margin: 12px 0;
+}
+.payload-notice b, .payload-notice.overload strong { color: var(--red-dark); }
+.payload-notice.overload { border-color: var(--red-dark); }
+.payload-notice small, .weigh-receipt span { display: block; line-height: 1.35; }
+.payload-notice small { font-size: .87rem; }
+.load-stamp {
+  transform: rotate(-5deg);
+  border: 3px double currentColor;
+  color: #3f553b;
+  text-transform: uppercase;
+  font: 800 clamp(1rem, 4vw, 1.5rem)/1 var(--heading);
+  padding: 5px 8px;
+  letter-spacing: .06em;
+}
+.load-stamp.excess { color: var(--red-dark); }
+.scale-panel {
+  border: 1px solid var(--ink);
+  padding: 14px;
+  background: var(--stock) url('/art/paper-grain.png');
+}
+.scale-panel h2 { font: 800 1.75rem/1 var(--heading); text-transform: uppercase; }
+.load-track { display: flex; height: 25px; border: 1px solid var(--ink); margin: 10px 0 6px; position: relative; }
+.load-track i:first-child, .load-key span:first-child::before { background: #495951; }
+.load-track i + i, .load-key span + span::before { background: #d99a33; }
+.load-track b {
+  position: absolute;
+  inset: 0 0 0 auto;
+  background: repeating-linear-gradient(-55deg, #8d3021 0 6px, #efc47a 6px 11px);
+  border-left: 2px solid var(--ink);
+}
+.load-key { display: flex; flex-wrap: wrap; gap: 5px 12px; font-size: .88rem; }
+.load-key span::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 4px; }
+.load-key strong { margin-left: auto; }
+.scale-panel p { margin: 10px 0; line-height: 1.3; }
+.scale-panel .reset-button { flex: 1 1 auto; font-size: .88rem; padding-inline: 8px; }
+.ticket-terms { margin: 14px 0; }
+.ticket-terms p { margin: 6px 0; }
+.ticket-list { padding: 12px 14px 0; }
+.ticket-list h2 { margin-bottom: 10px; }
+.ticket-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  border: none;
+  background: none;
+  border-top: 1px solid var(--rule);
+  padding: 9px 0;
+  scroll-margin-block: 90px;
+}
+.ticket-row canvas { width: 100%; }
+.ticket-row small { display: block; font-size: .84rem; line-height: 1.25; margin-top: 2px; }
+.weight-stamp { justify-self: center; padding: 7px 5px; border: 1px solid; font-size: 1.15rem; }
+.weight-tag { text-align: right; font-weight: 700; }
+.weight-tag small { font-size: .72rem; color: #40583c; text-transform: uppercase; letter-spacing: .04em; }
+.ticket-row[aria-pressed="false"] { background-color: #a0322412; }
+.ticket-row[aria-pressed="false"] strong { text-decoration: line-through; }
+.ticket-row[aria-pressed="false"] canvas { filter: grayscale(1); opacity: .65; }
+.ticket-row[aria-pressed="false"] .weight-tag, .ticket-row[aria-pressed="false"] .weight-tag small { color: var(--red-dark); }
+.weigh-dock { border-top: 3px solid var(--ink); }
+.weigh-dock button { flex: none; }
+@media (max-width: 410px) {
+  .weigh-dock { padding-inline: 8px; gap: 6px; }
+  .weigh-dock button { padding-inline: 7px; font-size: .88rem; }
+  .ticket-list { padding-inline: 10px; }
+  .ticket-row { grid-template-columns: 35px minmax(0, 1fr) auto; gap: 8px; }
+  .weight-stamp { font-size: .92rem; }
+  .load-key { gap: 5px 8px; font-size: .8rem; }
+}
+.rack-row small.hazard-text { color: var(--red-dark); }
+#career-confirm > p { overflow-y: auto; }
+#career-confirm .career-actions { flex-shrink: 0; }

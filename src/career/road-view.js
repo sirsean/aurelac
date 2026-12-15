@@ -1,6 +1,6 @@
 import { button, escape as e } from './dom.js';
 import { ROUTES } from './content.js';
-import { CATALOG } from './freight.js';
+import { CATALOG, holdFor, replacementCost } from './freight.js';
 import { GUARDS, WATCHES } from './equipment.js';
 import { canBlock, charges, DETOUR, exposedTool, roadNames, roadRisk, wreckSite } from './roads.js';
 import { pearlKindName } from './pearls.js';
@@ -31,8 +31,8 @@ export function roadPanel(state, route) {
     <p role="status" ${danger ? 'class="hazard-text"' : ''}>${report} ${run.readings ? 'Readings expire on departure.' : watch ? count
       ? 'One charge reads all roads for your next outing.' : 'Recharge aboard the freighter.' : ''}</p>
     ${route !== 'local' && (!run.readings || danger === 'spores') && exposed
-      ? `<p class="exposure">Most exposed · <b>${e(CATALOG[exposed].name)}</b> · ${CATALOG[exposed].price} coins</p>` : ''}
-    ${wreck ? '<p class="bonus-job"><strong>Wreck signal</strong> · Return with a pearl to recover a tool for the ship locker.</p>' : ''}
+      ? `<p class="exposure">Most exposed · <b>${e(CATALOG[exposed].name)}</b> · ${replacementCost(holdFor(state), exposed)} coins to replace</p>` : ''}
+    ${wreck ? '<p class="bonus-job"><strong>Wreck signal</strong> · Land a pearl to recover a tool. Save room in the pod.</p>' : ''}
   </section>`;
 }
 
@@ -54,7 +54,7 @@ export function incidentView(state) {
         : 'A hand comes up at the barricade. “Settle up here, prospector. Then you can walk.”'}</p>
       <div class="loss-ticket">${loot ? `<canvas data-pearl="${e(pearl)}" width="160" height="130" aria-hidden="true"></canvas>` : ''}
         <div><p class="eyebrow">At risk</p>
-        <strong>${gear ? `${e(CATALOG[gear].name)} · ${CATALOG[gear].price} coins to replace`
+        <strong>${gear ? `${e(CATALOG[gear].name)} · ${replacementCost(holdFor(state), gear)} coins to replace`
           : [loot && `${e(label)} · ${loot.offer} coins`, canPay && `${coins} coins from your purse`].filter(Boolean).join(' or ')}</strong></div></div>
       <div class="road-choices">
       ${canBlock(state) ? button(`Use ${guard.name} · ${charges(state, 'guard')} left`, 'cross-road', { value: 'block', primary: true }) : ''}

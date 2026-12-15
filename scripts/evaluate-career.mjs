@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -18,6 +19,9 @@ const flights = Number(args.get('--flights') ?? 1);
 if (!Number.isInteger(flights) || flights < 1 || flights > 1 && (!args.has('--slingback') || source !== resolve(root))) {
   throw new Error('Use --slingback with --flights=N on the current checkout.');
 }
+if (args.has('--pack') && !['tools', 'collection'].includes(args.get('--pack'))) {
+  throw new Error('Use --pack=tools or --pack=collection.');
+}
 const pilot = flights > 1 ? await import('./flight-policy.mjs') : null;
 if (!output || ![count, horizon, shard, shards].every(Number.isInteger)
     || count < 1 || horizon < 1 || shard < 0 || shard >= shards
@@ -35,6 +39,8 @@ const { cellWear, SCANNERS, surveyChance, terrainAt, visibleCandidates } = await
 const expanded = Boolean(CONTRACTS.crown);
 const sling = args.has('--slingback') ? await read('src/career/slingback.js') : null;
 const roads = sling?.flightStats ? await read('src/career/roads.js') : null;
+const payload = sling && existsSync(resolve(source, 'src/career/payload.js')) ? await read('src/career/payload.js') : null;
+const finishing = (state) => state.slingback?.arrival || state.slingback?.run?.ticket;
 const freight = roads ? await read('src/career/freight.js') : null;
 const workDeadline = sessionMinutes ? (sessionMinutes * 60 - boardingSeconds) / pace : Infinity;
 const lift = expanded ? await read('src/career/lift.js') : null;
@@ -367,7 +373,7 @@ function solo(run, route, posting) {
       action(run, 'crossRoad', { choice: gear ? 'gear' : !pearl || coins >= 15 ? 'coins' : 'pearl' });
     }
   }
-  if (run.state.slingback?.arrival) return { route, fieldStart, ids: [] };
+  if (finishing(run.state)) return { route, fieldStart, ids: [] };
   const receipt = run.state.receipts.at(-1);
   if (!receipt.finds.length) run.emptySolo++;
   return { route, fieldStart, ids: receipt.finds };
@@ -481,7 +487,7 @@ function crew(run, contract) {
   if (run.state.activity) action(run, 'leave', {}, 5);
   const safeAt = run.clock;
   return { route: terms.route ?? contract, fieldStart, safeAt,
-    ids: run.state.slingback?.arrival ? [] : settleCrew(run) };
+    ids: finishing(run.state) ? [] : settleCrew(run) };
 }
 
 // Only port actions on live inventory and the latest settlement can consult older records in this harness.
@@ -568,14 +574,21 @@ function career(index, previous, flight = 0) {
     if (!fits(run, estimate) || !job && !route) break;
     const result = job ? crew(run, job) : solo(run, route, posting);
     const safeAt = result.safeAt ?? run.clock;
-    if (run.state.slingback?.arrival) break;
+    if (finishing(run.state)) break;
     payAtPort(run, result.ids);
     rows.push(snapshot(run, index + 1, result.fieldStart, safeAt, result.route, job ? CONTRACTS[job].role ?? 'harvest' : 'solo'));
     if (safeAt > workDeadline) break;
     if (!sling && !args.has('--full-history')) compactAtPort(run.state);
   }
   if (sling) {
-    if (!run.state.slingback.arrival) action(run, 'boardPod');
+    if (!finishing(run.state)) action(run, 'boardPod');
+    if (run.state.slingback.run?.ticket) {
+      const cargo = payload.weigh(run.state);
+      const priority = args.get('--pack') ?? (profile === 'collector' ? 'collection' : 'tools');
+      const left = payload.suggestFreight(run.state, cargo, priority);
+      action(run, 'trimPayload', { left });
+      action(run, 'sealPod');
+    }
     const entry = run.state.slingback.log.at(-1);
     action(run, 'dockSlingback', { id: entry.id });
     if (pilot) return { state: run.state, record: pilot.recordFlight(run, entry), skill };
@@ -605,6 +618,6 @@ for (const index of indices.filter((index) => index % shards === shard)) {
   if (results.length % 10 === 0) process.stderr.write((pilot ? 'freighter' : expanded ? 'crew preview' : 'main') + ' shard ' + shard + ': ' + results.length + '\n');
 }
 await writeFile(output, JSON.stringify({
-  expanded, count, cohortSize: indices.length, flights, protectedBulk: args.has('--protect-bulk'),
+  expanded, count, pack: args.get('--pack') ?? 'profile', cohortSize: indices.length, flights, protectedBulk: args.has('--protect-bulk'),
   horizon, shard, shards, sessionMinutes, boardingSeconds, pace, careers: results,
 }));

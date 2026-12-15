@@ -5,15 +5,15 @@ import { checkRider, riderFor } from './riders.js';
 import { requireRule } from './rules.js';
 
 export const REFITS = [
-  { name: 'Parcel pod', mounts: 3, limit: 90, standing: 0, cost: 0, seals: 0 },
-  { name: 'Cargo rails', mounts: 4, limit: 150, standing: 0, cost: 350, seals: 2 },
-  { name: 'Guild registry', mounts: 4, limit: 220, standing: 6, cost: 950, seals: 5 },
-  { name: 'Belly rack', mounts: 5, limit: 300, standing: 10, cost: 1700, seals: 9 },
-  { name: 'Channel permit', mounts: 5, limit: 390, standing: 16, cost: 2600, seals: 15 },
-  { name: 'Freight cradle', mounts: 6, limit: 480, standing: 20, cost: 3400, seals: 22 },
-  { name: 'Ridge charter', mounts: 6, limit: 600, standing: 25, cost: 4600, seals: 30 },
-  { name: 'Long-haul frame', mounts: 7, limit: 750, standing: 32, cost: 5900, seals: 40 },
-  { name: 'Independent berth', mounts: 8, limit: 980, standing: 40, cost: 7400, seals: 52 },
+  { name: 'Parcel pod', mounts: 3, limit: 90, payload: 13, standing: 0, cost: 0, seals: 0 },
+  { name: 'Cargo rails', mounts: 4, limit: 150, payload: 15, standing: 0, cost: 350, seals: 2 },
+  { name: 'Guild registry', mounts: 4, limit: 220, payload: 17, standing: 6, cost: 950, seals: 5 },
+  { name: 'Belly rack', mounts: 5, limit: 300, payload: 19, standing: 10, cost: 1700, seals: 9 },
+  { name: 'Channel permit', mounts: 5, limit: 390, payload: 21, standing: 16, cost: 2600, seals: 15 },
+  { name: 'Freight cradle', mounts: 6, limit: 480, payload: 23, standing: 20, cost: 3400, seals: 22 },
+  { name: 'Ridge charter', mounts: 6, limit: 600, payload: 25, standing: 25, cost: 4600, seals: 30 },
+  { name: 'Long-haul frame', mounts: 7, limit: 750, payload: 27, standing: 32, cost: 5900, seals: 40 },
+  { name: 'Independent berth', mounts: 8, limit: 980, payload: 29, standing: 40, cost: 7400, seals: 52 },
 ];
 
 export const PARTNERSHIPS = {
@@ -42,24 +42,59 @@ export const holdFor = (state) => state.slingback?.hold ?? emptyHold();
 export const podFor = (state) => REFITS[holdFor(state).refit];
 export const emptyLoad = () => ({ coins: 0, gear: [] });
 
+// Packed kilograms include the canister or transit frame. Life is measured
+// in working drops, independent of sharpenable edges and battery charges.
+const ratings = {
+  case: { kg: 3, life: 6 }, kit: { kg: 2, life: 5 },
+  blade: { kg: 1, life: 5 }, stone: { kg: 1, life: 7 },
+  scanner: { kg: 2, life: 6 }, watch: { kg: 1, life: 3 },
+  guard: { kg: 2, life: 4 }, drive: { kg: 4, life: 7 },
+};
 export const CATALOG = Object.fromEntries([
   ...CASE_PRICES.map((price, i) => [`case/${i + 2}`, { name: `${i + 2}-slot case`, price }]),
   ...SUPPLY_KITS.map(({ limit, free, price }, i) => [`kit/${i}`,
     { name: `${limit}-dose kit`, price, detail: `${free} free doses of each chemical.` }]).slice(1),
   ...Object.entries(GEAR).flatMap(([family, list]) => Object.entries(list)
     .filter(([, item]) => item.price).map(([id, item]) => [`${family}/${id}`, item])),
-]);
+].map(([key, item]) => {
+  const [family] = key.split('/');
+  const { kg, life } = ratings[family];
+  return [key, { ...item, kg, life: item.refit ? 16 : life }];
+}));
+
+export const dropsLeft = (hold, key) => hold.life?.[key] ?? CATALOG[key].life;
+
+// An upgrade rebuilds the fitted frame. It doesn't manufacture a spare.
+export function rebuildFrame(state, kind, tier) {
+  const run = state.slingback?.run;
+  if (!run?.frames) return;
+  run.frames = run.frames.filter((key) => !key.startsWith(kind + '/'));
+  run.frames.push(kind + '/' + tier);
+}
 
 const hardware = Object.keys(CATALOG).filter((key) => Object.hasOwn(GEAR, key.split('/')[0]));
 export const shipyard = hardware.filter((key) => CATALOG[key].refit);
+
+export function shipyardPrice(hold, key) {
+  return Math.ceil(CATALOG[key].price * (hold.plans?.includes(key) ? .5 : 1));
+}
+
+// A case or kit rebuilt from standard issue needs every intermediate tier.
+export function replacementCost(hold, key) {
+  const [family, tier] = key.split('/');
+  if (family === 'case') return CASE_PRICES.slice(0, Number(tier) - 1).reduce((n, price) => n + price, 0);
+  if (family === 'kit') return SUPPLY_KITS.slice(1, Number(tier) + 1).reduce((n, kit) => n + kit.price, 0);
+  return shipyardPrice(hold, key);
+}
 
 export function commission(state, key) {
   const hold = holdFor(state);
   const item = CATALOG[key];
   requireRule(shipyard.includes(key) && !hold.gear.includes(key)
-    && hold.refit >= item.refit && canSpendAboard(state, item.price),
+    && hold.refit >= item.refit && canSpendAboard(state, shipyardPrice(hold, key)),
     'Check the shipyard terms before commissioning this tool.');
-  state.slingback.hold = { ...hold, coins: hold.coins - item.price, gear: [...hold.gear, key] };
+  state.slingback.hold = { ...hold, coins: hold.coins - shipyardPrice(hold, key),
+    plans: [...new Set([...(hold.plans ?? hold.gear.filter((id) => shipyard.includes(id))), key])], gear: [...hold.gear, key] };
 }
 
 export function market(seed) {
@@ -85,6 +120,11 @@ export function grantGear(state, kind, id) {
 
 export function carriedGear(state) {
   const frames = state.slingback.run.frames ?? [];
+  // Pods already in flight before frame tracking still own their fitted tools.
+  if (!state.slingback.run.frames) {
+    if (state.capacity > 1) frames.push(`case/${state.capacity}`);
+    if (state.kitTier) frames.push(`kit/${state.kitTier}`);
+  }
   return [...frames, ...hardware.filter((key) => {
     const [kind, id] = key.split('/');
     return ownsGear(state, kind, id);
@@ -116,8 +156,12 @@ export function validateFreight(state) {
   const { coins, gear, refit, seals, ranks, attempts = {}, shares = [] } = ship.hold;
   const count = (n) => Number.isSafeInteger(n) && n >= 0;
   const validProgress = (map) => map && Object.entries(map).every(([id, n]) => Object.hasOwn(PARTNERSHIPS, id) && count(n));
+  const validLife = (life = {}, keys) => life && Object.entries(life).every(([key, n]) =>
+    keys.includes(key) && count(n) && n > 0 && n <= CATALOG[key]?.life);
   requireRule(count(coins) && count(refit) && REFITS[refit] && count(seals)
     && Array.isArray(gear) && new Set(gear).size === gear.length && gear.every((key) => Object.hasOwn(CATALOG, key))
+    && (!ship.hold.plans || Array.isArray(ship.hold.plans) && ship.hold.plans.every((key) => shipyard.includes(key)))
+    && validLife(ship.hold.life, gear) && validLife(ship.run?.life, ship.run?.load?.gear ?? [])
     && validProgress(ranks) && validProgress(attempts)
     && Array.isArray(shares) && shares.every((id) => Object.hasOwn(PARTNERSHIPS, id)),
     'The ship locker could not be read. Your existing data is still on this device.');
@@ -128,7 +172,15 @@ export function prepareDrop(state, load = emptyLoad()) {
   const ship = state.slingback;
   const { run, hold } = ship;
   validateLoad(state, load);
-  ship.hold = { ...hold, coins: hold.coins - load.coins, gear: hold.gear.filter((key) => !load.gear.includes(key)) };
+  const life = { ...hold.life };
+  run.life = {};
+  for (const key of load.gear) {
+    run.life[key] = dropsLeft(hold, key);
+    delete life[key];
+  }
+  // Owners of commissions bought before the yard kept plans also qualify.
+  const plans = hold.plans ?? hold.gear.filter((key) => shipyard.includes(key));
+  ship.hold = { ...hold, plans, life, coins: hold.coins - load.coins, gear: hold.gear.filter((key) => !load.gear.includes(key)) };
   run.load = load;
   run.frames = [];
   run.stock = market(run.seed);
@@ -149,28 +201,34 @@ export function prepareDrop(state, load = emptyLoad()) {
   }
 }
 
-export function settleFreight(state, entry) {
+export function settleFreight(state, entry, payload) {
   const hold = holdFor(state);
   const { run } = state.slingback;
   const load = run.load ?? emptyLoad();
   const rider = checkRider(riderFor(hold, entry.manifest), entry.stats);
   const earned = rider.met;
   const prize = earned ? gearFind(run.seed ^ 0xf877da6, Math.min(3, Math.floor(rider.number / 3))) : null;
-  const returned = carriedGear(state);
-  // An earlier build had no frame ledger. Deliver its installed case and kit once.
-  if (!run.frames) {
-    if (state.capacity > 1) returned.push(`case/${state.capacity}`);
-    if (state.kitTier) returned.push(`kit/${state.kitTier}`);
-  }
   const gear = new Set(hold.gear);
+  const life = { ...hold.life };
   const acquired = [];
+  const renewed = [];
   let scrap = 0;
-  for (const key of [...returned, ...entry.salvage, ...(prize ? [prize] : [])]) {
-    if (gear.has(key)) scrap += Math.floor(CATALOG[key].price / 4);
-    else {
+  const tools = payload.packed.filter((item) => item.key);
+  const toolCount = tools.length;
+  // A bonus tool is issued in orbit after the clerk checks the actual cargo.
+  if (prize) tools.push({ key: prize, life: CATALOG[prize].life });
+  for (const item of tools) {
+    const { key } = item;
+    if (gear.has(key)) {
+      scrap += Math.floor(CATALOG[key].price / 4);
+      if (item.life <= (life[key] ?? CATALOG[key].life)) continue;
+      renewed.push(key);
+    } else {
       gear.add(key);
-      if (!load.gear.includes(key) || !returned.includes(key)) acquired.push(key);
+      if (!item.mounted) acquired.push(key);
     }
+    if (item.life < CATALOG[key].life) life[key] = item.life;
+    else delete life[key];
   }
   const seals = Number(entry.score >= 50) + Number(Boolean(earned));
   const ranks = { ...hold.ranks };
@@ -179,9 +237,11 @@ export function settleFreight(state, entry) {
     ranks[entry.manifest] = rider.number;
     delete attempts[entry.manifest];
   } else if (entry.score >= 50) attempts[entry.manifest] = rider.attempts + 1;
-  const credit = entry.wallet + entry.aboardValue + scrap;
+  const credit = entry.wallet + entry.aboardValue + scrap + entry.haulPay;
   const coins = hold.coins + credit;
   entry.freight = { load, credit, net: credit - load.coins, coins, scrap, acquired, seals, prize,
-    rider };
-  return { ...hold, coins, gear: [...gear], seals: hold.seals + seals, ranks, attempts };
+    rider, renewed, broken: payload.broken, tools: toolCount,
+    toolKg: payload.toolKg, bay: payload.bay, kg: payload.kg, limit: payload.limit,
+    left: payload.left.map(({ key, pearl, kg, value }) => key ? { key, kg } : { kind: pearl.appraisal.kind, kg, value }) };
+  return { ...hold, coins, life, gear: [...gear], seals: hold.seals + seals, ranks, attempts };
 }

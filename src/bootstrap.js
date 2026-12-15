@@ -31,7 +31,7 @@ showSaveStatus();
 const mode = params.get('bench');
 const view = slingbackView(store.state, params.get('view'));
 const inFlight = view === 'drop' || view === 'ascent';
-const practice = !inFlight && (mode === 'practice' || params.has('playtest'));
+const practice = !inFlight && view !== 'weigh' && (mode === 'practice' || params.has('playtest'));
 const career = !inFlight && mode === 'career' && store.state.slingback?.run && store.state.activity?.working;
 const settings = createFeedbackSettings(store.state.settings);
 const effects = createFeedback(settings);

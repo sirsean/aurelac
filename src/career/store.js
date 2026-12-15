@@ -1,6 +1,7 @@
 import { collectedPearls, loadWorkbench } from '../save.js';
 import { createCareer, applyGameAction, CAREER_VERSION, restoreHuntingFields } from './model.js';
-import { validateFreight } from './freight.js';
+import { weigh } from './payload.js';
+import { shipyard, validateFreight } from './freight.js';
 import { offerFor } from './economy.js';
 import { SUPPLY_KITS } from './content.js';
 
@@ -43,6 +44,12 @@ export function readCareer(storage) {
     throw new Error('The saved career could not be read. Your existing data is still on this device.');
   }
   validateFreight(save);
+  // Include equipment already on the ground when shipyard plans were introduced.
+  const ship = save.slingback;
+  if (ship?.hold && !ship.hold.plans) {
+    ship.hold.plans = shipyard.filter((key) => ship.hold.gear.includes(key) || ship.run?.load?.gear.includes(key));
+  }
+  if (save.slingback?.run?.ticket) weigh(save);
   return restoreHuntingFields({ ...save, kitTier });
 }
 

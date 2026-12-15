@@ -1,13 +1,13 @@
 import { nodeFor, nodeCode } from '../nodes.js';
 import { pearlColorName } from '../pearl-render.js';
-import { gradeOf, depthOf, eligibleForOrder, offerFor, orderReward, GEAR, ownsGear } from './economy.js';
+import { gradeOf, depthOf, eligibleForOrder, offerFor, orderReward, GEAR, ownsGear, pearlCredit } from './economy.js';
 import { goalProgress, shiftTotals } from './model.js';
 import { escape as e, button } from './dom.js';
 import { huntNote, huntTarget, routeChart, surveyGrid } from './hunt-view.js';
 import { PEARL_KINDS, pearlClue, pearlKindName } from './pearls.js';
 import { cellName, cellWear, visibleCandidates } from './survey.js';
 import { acceptsDelivery, surveyGrades } from './contracts.js';
-import { BENCH_QUOTAS, MANIFESTS, extractionUnits, passagePossible, remainingWindow } from './slingback.js';
+import { BENCH_QUOTAS, MANIFESTS, fullCase, extractionUnits, passagePossible, remainingWindow } from './slingback.js';
 import {
   CASE_PRICES, CHEMICALS, CONDITIONS, CONTRACTS, GRADES, NESTS,
   OBSERVATIONS, ORDERS, ROUTES, SUPPLY_KITS, routeSearches, supplyKit,
@@ -16,6 +16,7 @@ import { CATALOG, inStock } from './freight.js';
 import { FAMILIES as EQUIPMENT } from './equipment.js';
 import { charges, canChart } from './roads.js';
 import { incidentView, roadAdvice, roadPanel, roadReport } from './road-view.js';
+import { payloadNotice } from './payload-view.js';
 import { equipmentDetail, riderLine } from './freight-view.js';
 
 const coin = (n) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
@@ -66,6 +67,7 @@ export function portView(state) {
   return `${heading('Prospecting port', 'Bakhroma Green', ship)}
     ${mission ? `<p class="desk-observation">Freight manifest · <strong>${e(MANIFESTS[mission.manifest].name)}</strong>
       · ${e(MANIFESTS[mission.manifest].terms)}</p>${riderLine(state, mission.manifest, true)}` : ''}
+    ${payloadNotice(state)}
     <div class="port-spread">
       <figure class="port-illustration"><img src="${art('port')}" alt="Field station and cargo platform at Bakhroma Green"><figcaption>Bakhroma Green port</figcaption></figure>
       <div class="port-desks">
@@ -248,6 +250,7 @@ function pearlCard(pearl, options) {
     <h2>${e(pearlName(pearl))}</h2>
     <dl class="career-stats">${pearlFacts(pearl)}</dl>
     <p>${e(dealerRemark(pearl))}</p>
+    ${pearlCredit(pearl) > pearl.offer ? `<p class="bonus-job">Freighter offer · ${coin(pearlCredit(pearl))}</p>` : ''}
     ${actions(button('Turn under light', 'turn', { value: pearl.id }) + options)}</div></article>`;
 }
 
@@ -296,6 +299,7 @@ export function dealerView(state, chosen, receipt) {
     : '<p class="career-inline-note">Ordinary offers appear when you return with pearls.</p>';
   const completed = state.lastOrder;
   return `${heading('Dealer', 'Appraisal counter', back(), 'Dealer')}
+    ${payloadNotice(state, true)}
     ${receipt ? actions(button('Trip receipt', 'open-receipt', { value: receipt.id })) : ''}
     ${completed ? `<p class="order-settlement" role="status">${e(ORDERS[completed.template].name)} fulfilled · ${e(rewardText(completed))}</p>` : ''}
     ${receipt && pearls.some(({ status }) => status === 'dealer') ? offers + orders : orders + offers}`;
@@ -329,7 +333,9 @@ export function outfitterView(state, reviewed) {
     const rows = items.map(([id, item]) => {
       const equipped = state.gear[kind] === id;
       const owned = ownsGear(state, kind, id);
-      const detail = equipmentDetail(item);
+      const spec = CATALOG[kind + '/' + id];
+      const life = state.slingback?.run?.life?.[kind + '/' + id] ?? spec?.life;
+      const detail = equipmentDetail(item) + (spec ? ` · ${spec.kg} kg · ${life === 1 ? 'Last drop' : life + ' drops'}` : '');
       const extra = kind === 'blade' && owned ? ` · ${Math.round(state.gear.blades[id] * 100)}% worn`
         : item.charges && equipped ? ` · ${charges(state, kind)} left` : '';
       return `<div class="stock-row"><span><strong>${item.name}</strong><small>${detail}${extra}</small></span>
@@ -346,15 +352,17 @@ export function outfitterView(state, reviewed) {
     </div>`).join(''))).join('');
   const nav = reviewed ? button('Back to packing', 'resume-packing', { value: reviewed.id }) : back();
   return `${heading('Outfitter', 'Locker and tools', nav)}
-    <div class="career-columns">${shelf('Storage case', `<p>${state.capacity} of 6 slots fitted. ${next ? `Next upgrade adds one slot for ${coin(next)}.` : 'All slots fitted.'}</p>
+    ${payloadNotice(state)}
+    <p class="career-inline-note">Case and kit upgrades rebuild the old frame. New tools start wearing on the next drop.</p>
+    <div class="career-columns">${shelf('Storage case', `<p>${state.capacity} of 6 slots fitted. ${next ? `Next upgrade adds one slot for ${coin(next)}. ${CATALOG['case/' + (state.capacity + 1)].kg} kg · ${CATALOG['case/' + (state.capacity + 1)].life} drops.` : 'All slots fitted.'}</p>
       ${next ? actions(button(`Fit ${state.capacity + 1} slots`, 'buy-case', { primary: true, disabled: state.wallet < next })
         + button('Pin case goal', 'pin', { value: 'case' })) : ''}`, 'Case')}
       ${shelf('Supply kit', `<p>Holds ${kit.limit} doses each of Diffuser and Fazer. Passage issues up to ${kit.free} Basic doses of each for free.</p>
-        ${nextKit ? `<p>Next kit holds ${nextKit.limit} doses of each, with ${nextKit.free} free.</p>
+        ${nextKit ? `<p>Next kit holds ${nextKit.limit} doses of each, with ${nextKit.free} free. ${CATALOG['kit/' + nextTier].kg} kg · ${CATALOG['kit/' + nextTier].life} drops.</p>
           ${actions(button(`Fit ${nextKit.limit}-dose kit · ${coin(nextKit.price)}`, 'buy-kit',
           { value: nextTier, primary: true, disabled: state.wallet < nextKit.price }))}` : '<p>Largest kit fitted.</p>'}`, 'Kit')}</div>
     <section class="road-stock" id="road-stock"><h2>This drop’s shipment</h2>
-      <p>Stock changes with each drop. Tools return to the ship if they survive. All receivers share one battery. Protection shares a separate one. Both recharge aboard.</p>
+      <p>Stock changes with each drop. Allow room for tools on the ride back. All receivers share one battery. Protection shares a separate one. Both recharge aboard.</p>
       <div class="career-columns">${tools}</div></section>
     ${shelf('Compare the grades', `<p>Try each grade on the practice bench. Figures compare a dose with Basic.</p>${gradeComparison()}`)}
     <div class="career-columns">${stock}</div>`;
@@ -514,13 +522,16 @@ export function receiptView(state, receipt = state.receipts.at(-1)) {
   const outstanding = solo && receipt.finds.some((id) => state.pearls[id]?.status === 'dealer');
   const kept = solo ? receipt.finds.reduce((sum, id) => sum
     + (state.pearls[id]?.status === 'kept' ? state.pearls[id].offer : 0), 0) : 0;
+  const fee = fullCase(receipt) && MANIFESTS[state.slingback?.run?.manifest]?.fullCasePay;
   const toll = receipt.incident?.choice === 'coins' ? receipt.incident.coins : 0;
   const cost = solo ? Object.values(receipt.used)
     .reduce((sum, grades) => sum + grades.standard * GRADES.standard.price + grades.premium * GRADES.premium.price, 0) : 0;
   return `${heading(title, solo ? 'Trip receipt' : `${scouting ? 'Survey' : 'Harvest'} receipt${receipt.terms.captain ? ` · ${receipt.terms.captain}` : ''}`, back())}
+    ${payloadNotice(state)}
+    ${fee ? `<p class="bonus-job"><strong>Full case · +${fee} coins at docking.</strong> Sell or keep the pearls as you like.</p>` : ''}
     ${roadReport(receipt.incident)}${roadAdvice(state, receipt)}
     ${[receipt.salvage, receipt.extraSalvage].filter(Boolean).map((key) =>
-      `<p class="bonus-job"><b>Recovered · ${e(CATALOG[key].name)}</b> · Sealed for the ship locker</p>`).join('')}
+      `<p class="bonus-job"><b>Recovered · ${e(CATALOG[key].name)}</b> · ${CATALOG[key].kg} kg on the return flight</p>`).join('')}
     <section class="career-card trip-receipt">
     <dl class="career-stats">${solo
       ? stat('Searches', receipt.searches) + stat('Packed pearls', receipt.finds.length) + stat('Gross dealer value', coin(receipt.gross))

@@ -12,8 +12,9 @@ import { SCANNERS, cellName, cellWear, markCell, scannerFor, surveyChance, surve
 import { liftPenalty, muster, patronOffer, rotateCrew, shiftTotals, surveyGrades } from './contracts.js';
 import { LIFT_WINDOW, liftRadius, replayLift } from './lift.js';
 import { BENCH_QUOTAS, MANIFESTS, MINIMUM_PASSAGE_WINDOW, missionCharge, newSlingback, passagePossible, passageUnits,
-  recordMissionAction, remainingWindow, sealManifest } from './slingback.js';
-import { buyShare, commission, grantGear, holdFor, inStock, prepareDrop, refitPod, settleFreight, validateLoad } from './freight.js';
+  recordMissionAction, remainingWindow } from './slingback.js';
+import { buyShare, commission, grantGear, holdFor, inStock, prepareDrop, refitPod, rebuildFrame, validateLoad } from './freight.js';
+import { weigh, quote } from './payload.js';
 import { canChart, commitRoad, resolveRoad, roadIncident, sweep } from './roads.js';
 import { CareerRuleError, requireRule } from './rules.js';
 
@@ -417,8 +418,13 @@ function returnToFreighter(state, reason) {
     state.wallet += receipt.award.coins;
     receipt.award.status = 'coins';
   }
-  const entry = sealManifest(state, reason);
-  const hold = settleFreight(state, entry);
+  const payload = weigh(state);
+  if (payload.excess) {
+    requireRule(!ship.run.ticket, 'The pod is over its return weight.');
+    ship.run.ticket = { reason, left: [] };
+    return;
+  }
+  const { entry, hold } = quote(state, payload, reason);
   const settings = state.settings;
   const revision = state.revision;
   replaceCareer(state, { ...ship.parked, settings, revision,
@@ -485,6 +491,19 @@ const actions = {
     const run = state.slingback?.run;
     requireRule(run?.inbound && run.id === id, 'That pod has already landed.');
     delete run.inbound;
+  },
+
+  trimPayload(state, { left }) {
+    const ticket = state.slingback?.run?.ticket;
+    requireRule(ticket, 'No pod waiting at the scales.');
+    weigh(state, left);
+    ticket.left = left;
+  },
+
+  sealPod(state) {
+    const ticket = state.slingback?.run?.ticket;
+    requireRule(ticket, 'No pod waiting at the scales.');
+    returnToFreighter(state, ticket.reason);
   },
 
   boardPod(state) {
@@ -718,7 +737,7 @@ const actions = {
     requireRule(price && capacity === state.capacity + 1, 'Only the next case size is available.');
     spend(state, price);
     state.capacity++;
-    state.slingback?.run?.frames?.push('case/' + capacity);
+    rebuildFrame(state, 'case', capacity);
   },
 
   buyKit(state, { tier }) {
@@ -728,7 +747,7 @@ const actions = {
     requireRule(next && tier === nextTier, 'Only the next supply kit is available.');
     spend(state, next.price);
     state.kitTier = tier;
-    state.slingback?.run?.frames?.push('kit/' + tier);
+    rebuildFrame(state, 'kit', tier);
   },
 
   equip(state, { kind, id, buy = false }) {
@@ -840,6 +859,8 @@ const actions = {
 
 export function applyCareer(state, action, now = Date.now()) {
   requireRule(valid(actions, action.type), 'Unknown career action.');
+  requireRule(!state.slingback?.run?.ticket || ['trimPayload', 'sealPod', 'preferences'].includes(action.type),
+    'Finish weighing the pod before launch.');
   requireRule(!state.activity?.incident || ['crossRoad', 'preferences'].includes(action.type),
     'Get through the return road before continuing.');
   requireRule(!state.slingback?.run?.inbound || ['landSlingback', 'preferences'].includes(action.type),
@@ -864,7 +885,7 @@ export function applyCareer(state, action, now = Date.now()) {
   if (slingback) next.slingback = { ...slingback, run: slingback.run && structuredClone(slingback.run) };
   if (charge) next.slingback.run.costs[charge[0]] += charge[1];
   actions[action.type](next, structuredClone(action), now);
-  if (next.slingback?.run) {
+  if (next.slingback?.run && !next.slingback.run.ticket) {
     recordMissionAction(next, state, action);
     launchIfWindowClosed(next);
   }

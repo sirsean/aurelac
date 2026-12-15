@@ -93,8 +93,10 @@ export function canBlock(state) {
 function destroy(state, key) {
   const [kind, id] = key.split('/');
   const run = state.slingback.run;
+  // Rebuying the same model later on the surface gives a fresh tool.
+  if (run.life) delete run.life[key];
   if (kind === 'case' || kind === 'kit') {
-    run.frames = run.frames.filter((item) => item !== key);
+    run.frames = (run.frames ?? []).filter((item) => item !== key);
     const tiers = run.frames.filter((item) => item.startsWith(kind + '/')).map((item) => Number(item.split('/')[1]));
     if (kind === 'case') state.capacity = Math.max(1, ...tiers);
     else state.kitTier = Math.max(0, ...tiers);

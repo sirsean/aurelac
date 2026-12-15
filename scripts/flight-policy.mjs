@@ -1,6 +1,6 @@
 // Test pilots use the same public actions and clues a human would see.
 import { riderFor } from '../src/career/riders.js';
-import { PARTNERSHIPS, SHARE_PRICE, REFITS, CATALOG, holdFor, podFor, inStock, shipyard } from '../src/career/freight.js';
+import { PARTNERSHIPS, SHARE_PRICE, REFITS, CATALOG, holdFor, podFor, inStock, shipyard, shipyardPrice } from '../src/career/freight.js';
 import { charges, canBlock, DETOUR } from '../src/career/roads.js';
 import { flightStats, remainingWindow } from '../src/career/slingback.js';
 import { ownsGear } from '../src/career/economy.js';
@@ -13,7 +13,7 @@ export function prepareFlight(run, action) {
     hold = holdFor(run.state);
   }
   const plans = shipyard.filter((key) => !hold.gear.includes(key) && hold.refit >= CATALOG[key].refit
-    && hold.coins > CATALOG[key].price + 250 && (run.profile !== 'crew' || key.startsWith('drive/')));
+    && hold.coins > shipyardPrice(hold, key) + 250 && (run.profile !== 'crew' || key.startsWith('drive/')));
   if (plans.length) {
     action(run, 'commission', { key: plans[0] });
     hold = holdFor(run.state);
@@ -89,6 +89,9 @@ export function crossing(run, action) {
 export function recordFlight(run, entry) {
   const hold = holdFor(run.state);
   return {
+    toolKg: entry.freight.toolKg, bay: entry.freight.bay, tools: entry.freight.tools, weight: entry.freight.kg, limit: entry.freight.limit, broken: entry.freight.broken,
+    discarded: entry.freight.left, cargo: entry.cargo.length, premium: entry.premium,
+    haulPay: entry.haulPay, scrap: entry.freight.scrap, purchases: entry.gearInvestment,
     kit: entry.freight.load.gear, stake: entry.freight.load.coins,
     id: entry.id, manifest: entry.manifest, score: entry.score, net: entry.freight.net, coins: hold.coins,
     shares: hold.shares?.length ?? 0, yard: hold.gear.filter((key) => shipyard.includes(key)).length, items: hold.gear.length, gained: entry.freight.acquired, refit: hold.refit, seals: hold.seals,

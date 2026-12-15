@@ -19,7 +19,7 @@ export function updateSlingbackGauge(container, state) {
   if (!visible) return;
   const ratio = run ? 1 - remainingWindow(state) / SLINGBACK_BUDGET : 1;
   const pickup = state.activity?.working ? 'finish the pull' : state.activity?.incident ? 'road blocked' : 'latch queue';
-  const label = ratio >= 1 ? `Pickup pass · ${pickup}`
+  const label = run?.ticket ? 'Weigh station' : ratio >= 1 ? `Pickup pass · ${pickup}`
     : ratio >= 0.85 ? 'Final approach' : ratio >= 0.55 ? 'Freighter turning' : 'Outbound pass';
   const phases = Array.from({ length: 12 }, (_, index) => {
     const step = ratio - index * 0.044;
@@ -44,7 +44,7 @@ export function freighterView(state) {
         alt="A parcel-class drop pod in the freighter latch bay, above the green arc of Bakhroma"></figure>
       <section class="career-card freight-dispatch"><p class="eyebrow">Ship dispatch</p><h2>First pass. Parcel pods only.</h2>
         <p>Detach over the Green. Three cycles to make the turn. On the second pass we take pods back to Central.</p>
-        <p>Watch the pickup lamps. Passage, scans and pulls bring the freighter around. At red, queue for latch. We buy the cargo and stow your kit.</p>
+        <p>Watch the pickup lamps. Passage, scans and pulls bring the freighter around. At red, queue for latch. Weigh in before lift. Cargo and tools share the pod.</p>
         ${hasLog ? `<p>${state.slingback.log.length} sealed ${state.slingback.log.length === 1 ? 'manifest' : 'manifests'} aboard.</p>` : ''}
       </section>
     </div>
@@ -52,7 +52,9 @@ export function freighterView(state) {
     <section class="freight-manifests"><h2>Sign a manifest</h2>
       <p class="career-inline-note">Score 50 for a seal. Finish a bonus job this drop for a tool and another seal. Seals unlock pod refits.</p>
       <div class="career-columns">${Object.entries(MANIFESTS).map(([id, manifest]) => `<article class="career-card freight-manifest">
-        <h3>${e(manifest.name)}</h3><p>${e(manifest.terms)}</p>
+        <h3>${e(manifest.name)}</h3><p>${e(manifest.terms)}
+        ${manifest.allowance ? `<strong>+${manifest.allowance} kg for pearl canisters only.</strong>` : ''}
+        ${manifest.fullCasePay ? `<strong>Earn ${manifest.fullCasePay} coins per full case of four or more at port.</strong>` : ''}</p>
         ${riderLine(state, id)}
         ${button('Sign and detach', 'start-slingback', { value: id, primary: true, extra: `aria-label="Sign ${e(manifest.name)} and detach"` })}
       </article>`).join('')}</div>

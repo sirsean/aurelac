@@ -43,6 +43,11 @@ export function offerFor(appraisal) {
   return Math.max(1, Math.round(size * depth * clarity * kind / 1_000_000));
 }
 
+export function pearlCredit(pearl) {
+  const rarity = PEARL_KINDS[pearl.appraisal.kind]?.rarity;
+  return ['Rare', 'Exceptional'].includes(rarity) ? Math.round(pearl.offer * 1.25) : pearl.offer;
+}
+
 export function eligibleForOrder(pearl, order) {
   if (!pearl || !order || !['dealer', 'kept'].includes(pearl.status)
     || !['solo', 'gift', 'lifted'].includes(pearl.origin)) return false;

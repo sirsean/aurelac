@@ -13,8 +13,10 @@ import { confirmLeave, escape, goToBench } from './dom.js';
 import { freighterView, transitView, logbookView, slingbackRecap } from './slingback-view.js';
 import { slingbackView } from './slingback.js';
 import { mountPodFlight, preloadPodFlight } from './pod-flight.js';
-import { emptyLoad, holdFor, CATALOG, SHARE_PRICE, PARTNERSHIPS } from './freight.js';
+import { emptyLoad, holdFor, CATALOG, SHARE_PRICE, PARTNERSHIPS, shipyardPrice } from './freight.js';
 import { lockerView } from './freight-view.js';
+import { weigh, suggestFreight } from './payload.js';
+import { weighView, lossText } from './payload-view.js';
 import { canChart } from './roads.js';
 
 export function startCareerUI(store, params, effects, settings) {
@@ -128,7 +130,7 @@ export function startCareerUI(store, params, effects, settings) {
     const inFlight = view === 'drop' || view === 'ascent';
     const flightId = view === 'drop' ? state.slingback.run.id : state.slingback?.arrival;
     const shipView = inFlight || !state.slingback?.run;
-    collection.hidden = shipView;
+    collection.hidden = shipView || view === 'weigh';
     const receipt = receiptById(params.get('receipt'));
     const repeatTrip = receipt?.kind === 'solo' && receipt.route === route ? receipt : null;
     Object.assign(settings, state.settings);
@@ -149,6 +151,7 @@ export function startCareerUI(store, params, effects, settings) {
       ({
         freighter: () => freighterView(state),
         locker: () => lockerView(state),
+        weigh: () => weighView(state),
         logbook: () => logbookView(state),
         recap: () => slingbackRecap(state, inspected),
         drop: () => transitView(false),
@@ -165,7 +168,7 @@ export function startCareerUI(store, params, effects, settings) {
         pearl: () => state.pearls[inspected]?.status === 'kept' ? keptView(state.pearls[inspected]) : collectionView(state),
       }[view]?.() ?? portView(state));
     const focus = document.activeElement?.dataset;
-    root.innerHTML = `${shipView ? '' : `<div class="career-ledger">
+    root.innerHTML = `${shipView || view === 'weigh' ? '' : `<div class="career-ledger">
       <span><strong>${state.wallet}</strong> ${state.wallet === 1 ? 'coin' : 'coins'}</span>
       <span><strong>${state.reputation}</strong> standing</span><span><strong>${state.capacity}</strong> case ${state.capacity === 1 ? 'slot' : 'slots'}</span>
       ${state.standingDebt ? `<span class="standing-debt"><strong>${state.standingDebt}</strong> standing to repay</span>` : ''}
@@ -263,7 +266,24 @@ export function startCareerUI(store, params, effects, settings) {
     return Boolean(danger);
   }
 
+  function repack(left) {
+    dispatch({ type: 'trimPayload', left }, () => effects.play('kit-load'));
+  }
+
   const handle = {
+    stow(id) {
+      const left = new Set(store.state.slingback.run.ticket.left);
+      if (!left.delete(id)) left.add(id);
+      repack([...left]);
+    },
+    'pack-priority'(choice) {
+      repack(choice === 'reset' ? [] : suggestFreight(store.state, weigh(store.state), choice));
+    },
+    'seal-pod'() {
+      const payload = weigh(store.state);
+      confirmLeave('Seal the pod?', 'You’ll permanently lose ' + lossText(payload) + '.',
+        'Launch pod', () => dispatch({ type: 'sealPod' }));
+    },
     stake: (value) => loadPod({ ...plan(), coins: Number(value) }),
     unload: () => loadPod(emptyLoad()),
     'last-load'() {
@@ -276,7 +296,7 @@ export function startCareerUI(store, params, effects, settings) {
       `Pay ${SHARE_PRICE} coins from the ship account for a permanent share.`,
       'Buy share', () => dispatch({ type: 'buyShare', manifest }, () => effects.play('ledger-stamp'))),
     commission: (key) => confirmLeave(`Commission ${CATALOG[key].name}?`,
-      `Pay ${CATALOG[key].price} coins from the ship account. This tool can be lost on the surface.`,
+      `Pay ${shipyardPrice(holdFor(store.state), key)} coins. The tool lasts ${CATALOG[key].life} working drops. You keep the plans even if you lose it.`,
       'Commission', () => dispatch({ type: 'commission', key }, () => effects.play('gear-fit'))),
     'shop-road'() {
       if (view === 'receipt') route = (receiptById(params.get('receipt')) ?? store.state.receipts.at(-1)).route;
@@ -297,7 +317,7 @@ export function startCareerUI(store, params, effects, settings) {
         }
       });
       if (choice === 'gear' && item.refit) {
-        confirmLeave(`Lose the ${item.name}?`, `The shipyard charges ${item.price} coins to build another.`, 'Leave it', cross);
+        confirmLeave(`Lose the ${item.name}?`, `The shipyard charges ${shipyardPrice(holdFor(store.state), store.state.activity.incident.gear)} coins to build another.`, 'Leave it', cross);
       } else cross();
     },
     view: (id) => navigate(id),
@@ -308,7 +328,9 @@ export function startCareerUI(store, params, effects, settings) {
       effects.play('ledger-stamp');
       navigate('drop');
     }),
-    'board-pod': () => confirmLeave('Cast off for the freighter?', 'Your freight will be sealed and scored aboard.',
+    'board-pod': () => confirmLeave('Cast off for the freighter?', weigh(store.state).excess
+      ? 'The pod is overweight. Trading ends when you board. Choose what to leave behind at the scales.'
+      : 'Your freight will be sealed and scored aboard.',
       'Board the pod', () => dispatch({ type: 'boardPod' })),
     'run-recap': (id) => navigate('recap', id),
     'report-nest': (id) => dispatch({ type: 'reportNest', id }, () => effects.play('ledger-stamp')),
@@ -518,8 +540,11 @@ export function startCareerUI(store, params, effects, settings) {
     const active = store.state.slingback?.run && store.state.activity?.id;
     const settled = previousActivity && !active;
     previousActivity = active;
-    if (store.state.slingback?.arrival && view !== 'ascent') {
-      if (store.state.slingback.log.at(-1)?.reason === 'window') effects.play('horn');
+    if (store.state.slingback?.run?.ticket && view !== 'weigh') {
+      if (store.state.slingback.run.ticket.reason === 'window') effects.play('horn');
+      navigate('weigh');
+    } else if (store.state.slingback?.arrival && view !== 'ascent') {
+      if (view !== 'weigh' && store.state.slingback.log.at(-1)?.reason === 'window') effects.play('horn');
       navigate('ascent');
     } else if (settled) navigate('receipt');
     else if (liftRun && !liftRun.practice && receiptById(liftRun.id)?.lift?.outcome !== 'attempting') {

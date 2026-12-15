@@ -1,5 +1,7 @@
 # Freighter careers over 50 Slingbacks
 
+This is the original baseline at commit `a582fc5`. See the [return weight and wear study](payload-economy.md) for the current rules and results.
+
 ## What lasted
 
 The strongest long-term decision was whether to risk expensive gear on a fast road. Pilots who protected their tools reached permanent ship upgrades much sooner. The score alone stopped showing much change by flight 10.

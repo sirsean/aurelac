@@ -675,7 +675,7 @@ export function startBench({ store, mode, effects, settings, onAscent }) {
   let ascentScheduled = false;
   const unsubscribe = career && store.subscribe(() => {
     updateTool();
-    if (!ascentScheduled && store.state.slingback?.arrival) {
+    if (!ascentScheduled && (store.state.slingback?.arrival || store.state.slingback?.run?.ticket)) {
       ascentScheduled = true;
       effects.play('horn');
       setTimeout(() => {

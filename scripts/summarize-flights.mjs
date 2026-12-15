@@ -22,6 +22,11 @@ for (const { rows } of careers) {
     assert.equal(row.id, index + 1);
     assert.equal(row.spent, 200, 'Expected a full flight.');
     const last = rows[index - 1];
+    if (row.discarded) {
+      assert.ok(row.weight <= row.limit && row.toolKg <= row.bay && row.toolKg <= row.weight);
+      assert.ok(row.coins >= 0 && row.items >= 0);
+      assert.ok((last?.coins ?? 0) + row.net >= row.coins, 'Unexpected credit between flights.');
+    }
     const firstFind = row.gained.some((key) => !seen.has(key));
     for (const key of row.gained) seen.add(key);
     // Shipyard purchases happen before departure. Ground acquisitions are recorded on return.
@@ -61,3 +66,34 @@ console.log({
   maxSaveBytes: Math.max(...all.map((r) => r.size)), masterWins: all.filter((r) => r.rider.master && r.rider.met).length,
   channelHauls: all.filter((r) => r.channel > 0).length,
 });
+
+if (all.every((row) => row.discarded)) {
+  function ledger(group) {
+    const rows = group.flatMap((c) => c.rows);
+    const left = rows.flatMap((r) => r.discarded);
+    const tools = left.filter((i) => i.key);
+    return {
+      flights: rows.length,
+      overweight: rows.filter((r) => r.discarded.length).length,
+      mixedLoads: rows.filter((r) => r.discarded.length && (r.cargo || r.discarded.some(i => !i.key))
+        && (r.tools || r.discarded.some(i => i.key))).length,
+      haulCoins: sum(rows.map((r) => r.haulPay ?? 0)),
+      broken: sum(rows.map((r) => r.broken.length)),
+      leftTools: tools.length, leftPearls: left.length - tools.length,
+      lostAppraisal: sum(left.map((i) => i.value ?? 0)),
+      commissionLoss: tools.filter((i) => shipyard.includes(i.key)).length,
+      shipSpend: median(group.map((c) => sum(c.rows.map((r) => r.net)) - c.rows.at(-1).coins)),
+      spent: median(group.map((c) => sum(c.rows.map((r) => r.purchases)))),
+      medianNet: median(rows.map((r) => r.net)), poor: rows.filter((r) => r.net < 0).length,
+      medianIncome: median(group.map((c) => sum(c.rows.map((r) => r.net)))),
+      lowStock: rows.filter((r) => r.items <= 2).length,
+    };
+  }
+  console.table([5, 10, 25, 50].map((flight) => {
+    const rows = all.filter((r) => r.id <= flight && r.id > flight - 5);
+    return { flight, flights: rows.length, overweight: rows.filter((r) => r.discarded.length).length,
+      broken: sum(rows.map((r) => r.broken.length)), medianNet: median(rows.map((r) => r.net)) };
+  }));
+  console.table(Object.fromEntries(['all', ...new Set(careers.map(c => c.profile))].map((name) =>
+    [name, ledger(careers.filter((c) => name === 'all' || c.profile === name))])));
+}
