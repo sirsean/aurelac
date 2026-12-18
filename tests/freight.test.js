@@ -5,7 +5,7 @@ import { readCareer } from '../src/career/store.js';
 import { CATALOG, emptyHold, market, REFITS, SHARE_PRICE } from '../src/career/freight.js';
 import { riderFor, checkRider } from '../src/career/riders.js';
 import { charges, DETOUR, wreckSite } from '../src/career/roads.js';
-import { passageUnits, remainingWindow, slingbackView } from '../src/career/slingback.js';
+import { passageUnits, remainingWindow, slingbackView, SLINGBACK_BUDGET } from '../src/career/slingback.js';
 import { harvestWithGestures } from './fixtures/career-harvest.mjs';
 
 const act = (state, type, fields) => applyGameAction(state, { type, ...fields }, 1000);
@@ -87,9 +87,9 @@ test('ship refits spend free balance only, unlock passage, commissioning and per
   assert.throws(() => act(share, 'buyShare', { manifest: 'crew' }), CareerRuleError);
   const atPort = drop(plan(share, 60, 'drive/courier'), 5, 'crew');
   assert.equal(atPort.reputation, 75);
-  assert.equal(remainingWindow(depart(atPort, 'channel')), 193);
-  assert.equal(remainingWindow(act(atPort, 'hire', { contract: 'survey' })), 198);
-  assert.equal(drop(share).reputation, 40);
+  assert.equal(remainingWindow(depart(atPort, 'channel')), SLINGBACK_BUDGET - 7);
+  assert.equal(remainingWindow(act(atPort, 'hire', { contract: 'survey' })), SLINGBACK_BUDGET - 2);
+  assert.equal(drop(share).reputation, 60);
   const cargo = act(share, 'buyShare', { manifest: 'cargo' });
   assert.equal(depart(drop(plan(cargo, 60)), 'channel').activity.remaining, 8);
 });
@@ -121,15 +121,17 @@ function road(type, guard) {
 test('sweep spends one shared charge, persists through reload, expires at departure and recharges aboard', () => {
   const original = road('bandits');
   let state = saved(original);
-  assert.equal(charges(state, 'watch'), 1);
+  assert.equal(charges(state, 'watch'), 0);
   assert.throws(() => act(state, 'sweep'), CareerRuleError);
   assert.equal(depart(state, 'flats').activity.danger, 'bandits');
   state = act(depart(state), 'leave');
   assert.equal(state.slingback.run.readings, undefined);
-  state = act(state, 'sweep');
-  state = act(depart(state), 'leave');
   assert.throws(() => act(state, 'sweep'), CareerRuleError);
-  assert.equal(charges(drop(plan(board(state), 0, 'watch/wire')), 'watch'), 2);
+  assert.equal(charges(drop(plan(board(state), 0, 'watch/wire')), 'watch'), 1);
+  const mast = drop(plan(ship({ gear: ['watch/mast'] }), 0, 'watch/mast'));
+  const once = act(depart(act(mast, 'sweep')), 'leave');
+  assert.equal(charges(once, 'watch'), 1);
+  assert.equal(charges(act(once, 'sweep'), 'watch'), 0);
   assert.equal(original.slingback.run.sweeps, 1);
 });
 
@@ -191,7 +193,7 @@ test('salvage requires landing cargo and is held for the next flight', () => {
   assert.fail('No wreck found');
 });
 
-test('multiple conditions must be met in the same flight for a master job', () => {
+test('multiple conditions must be met for a master job', () => {
   const rider = riderFor({ ranks: { crew: 12 } }, 'crew');
   assert.equal(rider.master, true);
   const [a, b] = rider.tasks;
@@ -222,11 +224,11 @@ test('a broken locker or an unaffordable staged load cannot silently erase the s
 
 test('relief applies only to the signed job, never awards a free pass, and paired quotas are distinct', () => {
   const state = ship({ ranks: { cargo: 8 }, attempts: { cargo: 2 } });
-  assert.equal(riderFor(state.slingback.hold, 'cargo').tasks[0].target, 32);
+  assert.equal(riderFor(state.slingback.hold, 'cargo').tasks[0].target, 10);
   const early = board(drop(state));
   assert.equal(early.slingback.hold.attempts.cargo, 2);
   const hold = { ranks: { cargo: 8 }, attempts: { cargo: 3 } };
-  assert.equal(riderFor(hold, 'cargo').tasks[0].target, 29);
+  assert.equal(riderFor(hold, 'cargo').tasks[0].target, 9);
   assert.equal(riderFor(hold, 'trade').relief, 0);
   for (const manifest of ['cargo', 'collection', 'trade', 'crew']) {
     for (let number = 0; number < 24; number++) {
@@ -249,4 +251,41 @@ test('duplicate gear pays scrap once, basic fallback and reserved equipment alwa
   const lost = act(leave, 'crossRoad', { choice: 'gear' });
   assert.ok(board(lost).slingback.hold.gear.includes('blade/fine'));
   assert.equal(depart(lost).activity.danger, null);
+});
+
+test('a count bonus follows its manifest across drops and pays once on completion', () => {
+  const run = (state, manifest) => board(act(harvest(depart(drop(saved(state), 57, manifest))), 'leave'));
+  let state = run(ship(), 'cargo');
+  const first = state.slingback.hold.jobs.cargo;
+  assert.equal(first.soloPearls.progress, 1);
+  state = run(state, 'collection');
+  assert.deepEqual(state.slingback.hold.jobs.cargo, first);
+  state = run(state, 'cargo');
+  assert.equal(state.slingback.hold.jobs.cargo.soloPearls.progress, 2);
+  state = run(state, 'cargo');
+  assert.equal(state.slingback.hold.ranks.cargo, 1);
+  assert.equal(state.slingback.hold.jobs.cargo, undefined);
+  assert.ok(state.slingback.log.at(-1).freight.prize);
+  assert.deepEqual(state.slingback.log.map((entry) => entry.stats.soloPearls), [1, 1, 1, 1]);
+  assert.equal(state.slingback.log.filter((entry) => entry.freight.prize).length, 1);
+});
+
+test('repeating a specimen does not advance a distinct-kind job or re-earn gear', () => {
+  let state = ship();
+  for (let i = 0; i < 4; i++) {
+    const flight = drop(saved(state), 57, 'collection');
+    state = board(act(harvest(depart(flight)), 'leave'));
+    assert.deepEqual(state.slingback.hold.jobs.collection.ownedKinds, { progress: 1, seen: ['amber'] });
+    assert.equal(state.slingback.log.at(-1).freight.prize, null);
+  }
+  state.slingback.hold.jobs.collection.ownedKinds.progress++;
+  assert.throws(() => saved(state), /locker could not be read/);
+});
+
+test('a high initial standing cannot turn an empty drop into a paid job', () => {
+  const state = ship({ refit: 8, ranks: { crew: 3 } });
+  const back = board(drop(state, 57, 'crew'));
+  assert.equal(back.slingback.log.at(-1).freight.prize, null);
+  assert.equal(back.slingback.hold.coins, 0);
+  assert.equal(back.slingback.hold.seals, 0);
 });

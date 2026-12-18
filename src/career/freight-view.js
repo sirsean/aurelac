@@ -1,6 +1,7 @@
 import { button, escape as e } from './dom.js';
+import { CONTRACTS, ORDERS, ROUTES } from './content.js';
 import { FAMILIES } from './equipment.js';
-import { CATALOG, PARTNERSHIPS, SHARE_PRICE, REFITS, emptyLoad, holdFor, podFor, shipyard, dropsLeft, shipyardPrice } from './freight.js';
+import { CATALOG, PARTNERSHIPS, SEAL_PAY, SHARE_PRICE, REFITS, emptyLoad, holdFor, podFor, shipyard, dropsLeft, shipyardPrice } from './freight.js';
 import { checkRider, riderFor } from './riders.js';
 import { flightStats, MANIFESTS } from './slingback.js';
 import { pearlKindName } from './pearls.js';
@@ -46,7 +47,7 @@ function refitCard(hold, reserve) {
       <p>${next.mounts} mounts · ${next.limit} coin limit · ${next.payload} kg return · ${next.standing} standing on arrival${next === REFITS[4] ? ' · Opens Black Channel' : ''}</p>
       <div class="stock-row"><b>${Math.min(hold.seals, next.seals)} / ${next.seals} seals</b>${button(`Fit · ${next.cost} coins`, 'refit',
         { disabled: next.seals > hold.seals || next.cost > reserve, primary: true })}</div>` : '<h2>Independent berth</h2><p>All refits installed.</p>'}
-    <p class="career-inline-note">A score of 50 earns a seal. The bonus job earns another seal and a tool. Refits are permanent and keep your seals intact.</p>
+    <p class="career-inline-note">A score of 50 earns a seal worth ${SEAL_PAY} coins. The bonus job earns another seal and a tool. Refits are permanent and keep your seals intact.</p>
     ${next ? `<details><summary>Upcoming refits</summary>
       ${REFITS.slice(hold.refit + 1).map((item, i) => `<div class="stock-row"><span>
         <strong>${hold.refit + i + 1} · ${item.name}</strong><small>${item.mounts} mounts · ${item.limit} coin limit · ${item.payload} kg return · ${item.standing} standing</small>
@@ -117,10 +118,20 @@ export function lockerView(state) {
       <small>${weight(load)} / ${pod.payload} kg · ${pod.standing} standing</small></div>${shipButton('Manifests', 'freighter')}</div>`;
 }
 
+function filedName(key, id) {
+  if (key === 'productiveGrounds') return ROUTES[id]?.name;
+  if (key === 'fixers') return CONTRACTS[id]?.captain;
+  if (key === 'orderKinds') return ORDERS[id]?.name;
+  if (key === 'rewardKinds') return id;
+  return pearlKindName(id);
+}
+
 export function riderText(rider) {
   const heading = rider.master ? 'Master job ' + (rider.number - rider.total) : `Bonus ${rider.number}/${rider.total}`;
-  const terms = rider.tasks.map(({ progress, target, label }) =>
-    `${progress !== undefined ? progress + ' / ' : ''}${target} ${label}`).join(' and ');
+  const terms = rider.tasks.map(({ progress, target, label, key, seen }) => {
+    const filed = seen?.map((id) => filedName(key, id)).filter(Boolean).join(', ');
+    return `${progress ?? 0} / ${target} ${e(label)}${filed ? ` (${e(filed)})` : ''}`;
+  }).join(' and ');
   return `<b>${heading}${rider.relief ? ' · Revised terms' : ''}</b> · ${terms}${rider.met ? ' · Met' : ''}`;
 }
 
@@ -129,8 +140,9 @@ export function riderLine(state, manifest, live = false) {
   const rider = riderFor(hold, manifest);
   const share = hold.shares?.includes(manifest) ? PARTNERSHIPS[manifest].detail : '';
   const stats = live && flightStats(state);
-  const fee = MANIFESTS[manifest].fullCasePay;
+  const { fullCasePay: fee, orderPay } = MANIFESTS[manifest];
   return `<p class="bonus-job">${riderText(live ? checkRider(rider, stats) : rider)}
+    ${live && orderPay ? `<br>Orders filled · ${state.slingback.run.orders.length} × ${orderPay} coins at docking` : ''}
     ${live && fee ? `<br>Full cases of four or more · ${stats.fullLoads} × ${fee} coins at docking` : ''}
     ${share ? `<br>Partner · ${share}` : ''}</p>`;
 }
@@ -142,7 +154,7 @@ export function settlement(entry) {
   return `<section class="career-card freight-credit">
     <p class="eyebrow">Ship locker · ${f.coins} coins after docking · +${f.seals} seals</p>
     <h2>${f.net > 0 ? '+' : ''}${f.net} coins net</h2>
-    <p>${entry.wallet} in purse + ${entry.aboardValue} for cargo${entry.premium ? ' (includes ' + entry.premium + ' export bonus)' : ''} + ${f.scrap} for spares${entry.haulPay ? ' + ' + entry.haulPay + ' for full cases' : ''} − ${f.load.coins} stake</p>
+    <p>${entry.wallet} in purse + ${entry.aboardValue} for cargo${entry.premium ? ' (includes ' + entry.premium + ' export bonus)' : ''} + ${f.scrap} for spares${entry.orderPay ? ' + ' + entry.orderPay + ' for dispatch' : ''}${f.sealPay ? ' + ' + f.sealPay + ' for seals' : ''}${entry.haulPay ? ' + ' + entry.haulPay + ' for full cases' : ''} − ${f.load.coins} stake</p>
     ${rider ? `<p class="bonus-job">${riderText(rider)}
       ${f.prize ? ' · Earned ' + names([f.prize]) : ''}</p>` : ''}
     ${f.limit ? `<p class="weigh-receipt"><strong>Return weight · ${f.kg} / ${f.limit} kg</strong>

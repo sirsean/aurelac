@@ -1,7 +1,8 @@
 import { button, escape as e } from './dom.js';
 import { ORDERS, ROUTES } from './content.js';
 import { pearlKindName } from './pearls.js';
-import { MANIFESTS, rankedSlings, remainingWindow, SLINGBACK_BUDGET } from './slingback.js';
+import { MANIFESTS, MINIMUM_PASSAGE_WINDOW, rankedSlings, remainingWindow, flightBudget } from './slingback.js';
+import { SEAL_PAY } from './freight.js';
 import { freightStrip, riderLine, settlement } from './freight-view.js';
 
 const shipArt = '/art/slingback-freighter.webp';
@@ -17,10 +18,10 @@ export function updateSlingbackGauge(container, state) {
   const visible = Boolean(run || state.slingback?.arrival);
   container.hidden = !visible;
   if (!visible) return;
-  const ratio = run ? 1 - remainingWindow(state) / SLINGBACK_BUDGET : 1;
+  const ratio = run ? 1 - remainingWindow(state) / flightBudget(run) : 1;
   const pickup = state.activity?.working ? 'finish the pull' : state.activity?.incident ? 'road blocked' : 'latch queue';
-  const label = run?.ticket ? 'Weigh station' : ratio >= 1 ? `Pickup pass · ${pickup}`
-    : ratio >= 0.85 ? 'Final approach' : ratio >= 0.55 ? 'Freighter turning' : 'Outbound pass';
+  const label = run?.ticket ? 'Weigh station' : run?.lastCall && ratio < 1 ? 'Last call' : ratio >= 1 ? `Pickup pass · ${pickup}`
+    : ratio >= 0.85 || remainingWindow(state) < MINIMUM_PASSAGE_WINDOW ? 'Final approach' : ratio >= 0.55 ? 'Freighter turning' : 'Outbound pass';
   const phases = Array.from({ length: 12 }, (_, index) => {
     const step = ratio - index * 0.044;
     return ratio >= 1 || step >= 0.49 ? 'red' : step >= 0.27 ? 'orange' : step >= 0.1 ? 'yellow' : 'green';
@@ -43,17 +44,18 @@ export function freighterView(state) {
       <figure class="freighter-art"><img src="${shipArt}" width="1440" height="600"
         alt="A parcel-class drop pod in the freighter latch bay, above the green arc of Bakhroma"></figure>
       <section class="career-card freight-dispatch"><p class="eyebrow">Ship dispatch</p><h2>First pass. Parcel pods only.</h2>
-        <p>Detach over the Green. Three cycles to make the turn. On the second pass we take pods back to Central.</p>
+        <p>Detach over the Green. Short turnaround. Plan on a handful of pulls. On the second pass we take pods back to Central.</p>
         <p>Watch the pickup lamps. Passage, scans and pulls bring the freighter around. At red, queue for latch. Weigh in before lift. Cargo and tools share the pod.</p>
         ${hasLog ? `<p>${state.slingback.log.length} sealed ${state.slingback.log.length === 1 ? 'manifest' : 'manifests'} aboard.</p>` : ''}
       </section>
     </div>
     ${freightStrip(state)}
     <section class="freight-manifests"><h2>Sign a manifest</h2>
-      <p class="career-inline-note">Score 50 for a seal. Finish a bonus job this drop for a tool and another seal. Seals unlock pod refits.</p>
+      <p class="career-inline-note">Score 50 for a seal. Each seal pays ${SEAL_PAY} coins. Bonus jobs carry over when you sign the same manifest. Finish one for a tool and another seal. Seals unlock pod refits.</p>
       <div class="career-columns">${Object.entries(MANIFESTS).map(([id, manifest]) => `<article class="career-card freight-manifest">
         <h3>${e(manifest.name)}</h3><p>${e(manifest.terms)}
         ${manifest.allowance ? `<strong>+${manifest.allowance} kg for pearl canisters only.</strong>` : ''}
+        ${manifest.orderPay ? `<strong>Earn ${manifest.orderPay} extra coins per filled order.</strong>` : ''}
         ${manifest.fullCasePay ? `<strong>Earn ${manifest.fullCasePay} coins per full case of four or more at port.</strong>` : ''}</p>
         ${riderLine(state, id)}
         ${button('Sign and detach', 'start-slingback', { value: id, primary: true, extra: `aria-label="Sign ${e(manifest.name)} and detach"` })}
@@ -96,7 +98,10 @@ export function slingbackRecap(state, id) {
   const entry = ranked[rank];
   if (!entry) return logbookView(state);
   const { components, stats, grades, best } = entry;
-  const { primary, secondary, shares } = MANIFESTS[entry.manifest];
+  const { primary, secondary, shares } = entry.budget ? MANIFESTS[entry.manifest] : {
+    cargo: { primary: 16, secondary: 3 }, trade: { primary: 8, secondary: 3 },
+    collection: { primary: 10 }, crew: { primary: 6, secondary: 16, shares: 4 },
+  }[entry.manifest];
   const objective = {
     cargo: `${stats.soloPearls} / ${primary} recoveries · ${stats.productiveGrounds} / ${secondary} productive grounds`,
     trade: `${stats.orderKinds} / ${primary} orders · ${stats.rewardKinds} / ${secondary} reward kinds`,

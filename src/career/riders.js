@@ -1,24 +1,24 @@
 // Each manifest advances independently. A missed rider stays on offer.
 const objectives = {
   cargo: [
-    ['soloPearls', 10], ['productiveGrounds', 3], ['fullLoads', 2], ['rareSolo', 4],
-    ['soloPearls', 24], ['productiveGrounds', 5], ['fullLoads', 4], ['rareSolo', 12],
-    ['soloPearls', 32], ['channel', 6], ['rareSolo', 19], ['soloPearls', 37],
+    ['soloPearls', 3], ['productiveGrounds', 2], ['fullLoads', 1], ['rareSolo', 3],
+    ['soloPearls', 7], ['productiveGrounds', 4], ['fullLoads', 2], ['rareSolo', 5],
+    ['soloPearls', 10], ['channel', 3], ['rareSolo', 8], ['soloPearls', 14],
   ],
   trade: [
-    ['orderKinds', 3], ['rewardKinds', 3], ['sales', 425], ['orderKinds', 6],
-    ['bounties', 3], ['rewardKinds', 4], ['sales', 950], ['orderKinds', 9],
-    ['bounties', 6], ['sales', 1500], ['orderKinds', 11], ['sales', 1800],
+    ['orderKinds', 1], ['rewardKinds', 2], ['sales', 160], ['orderKinds', 3],
+    ['bounties', 1], ['rewardKinds', 3], ['sales', 320], ['orderKinds', 4],
+    ['bounties', 2], ['sales', 450], ['orderKinds', 5], ['sales', 600],
   ],
   collection: [
-    ['ownedKinds', 4], ['rareKinds', 2], ['keptPristine', 4], ['ownedKinds', 8],
-    ['rareKinds', 4], ['exceptional', 1], ['keptPristine', 9], ['ownedKinds', 11],
-    ['rareKinds', 6], ['exceptional', 5], ['ownedKinds', 13], ['ownedKinds', 14],
+    ['ownedKinds', 4], ['rareKinds', 2], ['keptPristine', 3], ['ownedKinds', 5],
+    ['rareKinds', 3], ['exceptional', 1], ['keptPristine', 5], ['ownedKinds', 7],
+    ['rareKinds', 4], ['exceptional', 2], ['ownedKinds', 9], ['ownedKinds', 11],
   ],
   crew: [
-    ['fixers', 3], ['traces', 9], ['deliveries', 18], ['standing', 48],
-    ['fixers', 6], ['shares', 1], ['traces', 22], ['deliveries', 29],
-    ['shares', 3], ['fixers', 8], ['deliveries', 34], ['shares', 5],
+    ['fixers', 2], ['traces', 5], ['deliveries', 6], ['standing', 24],
+    ['fixers', 4], ['shares', 1], ['traces', 12], ['deliveries', 9],
+    ['shares', 2], ['fixers', 6], ['deliveries', 12], ['shares', 3],
   ],
 };
 const labels = {
@@ -46,14 +46,33 @@ export function riderFor(hold, manifest) {
   const attempts = hold?.attempts?.[manifest] ?? 0;
   // The clerk relaxes a quota only after three scored attempts. Casting off
   // empty never lowers the bar, and a single specimen is always required.
+  const saved = hold?.jobs?.[manifest];
   const relief = Math.min(3, Math.floor(attempts / 3));
   return { number: index + 1, total: list.length, master,
     attempts, relief, tasks: tasks.map(([key, target]) => ({
       key, target: Math.max(1, target - Math.round(target * relief * .1)), label: labels[key],
+      progress: saved?.[key]?.progress ?? 0, seen: saved?.[key]?.seen,
     })) };
 }
 
 export function checkRider(rider, stats) {
-  const tasks = rider.tasks.map((task) => ({ ...task, progress: stats[task.key] }));
-  return { ...rider, tasks, met: tasks.every(({ progress, target }) => progress >= target) };
+  const tasks = rider.tasks.map((task) => {
+    const { key, progress = 0 } = task;
+    const ids = stats.distinct?.[key];
+    if (ids) {
+      const seen = [...new Set([...(task.seen ?? []), ...ids])];
+      return { ...task, seen, progress: seen.length };
+    }
+    return { ...task, progress: key === 'standing' ? stats[key] : progress + stats[key] };
+  });
+  // Starting standing or a reduced target alone cannot pay out on an empty drop.
+  const worked = !stats.distinct || stats.soloPearls + stats.fixers + stats.sales + stats.ownedKinds > 0;
+  return { ...rider, tasks, met: worked && tasks.every(({ progress, target }) => progress >= target) };
+}
+
+// Keep only the current job. Progress counts landed cargo once, even if
+// the player changes manifests or tries several different weigh tickets.
+export function jobProgress(rider) {
+  return Object.fromEntries(rider.tasks.filter(({ key, progress }) => key !== 'standing' && progress)
+    .map(({ key, progress, seen }) => [key, seen ? { progress, seen } : { progress }]));
 }

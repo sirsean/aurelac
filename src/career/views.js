@@ -62,8 +62,8 @@ export function portView(state) {
     ['Dealer', 'dealer', 'Sell a haul, keep a find, or fill an order.'],
     ['Outfitter', 'outfitter', 'Buy equipment and stock the locker.'],
     ['Collection', 'collection', 'Inspect retained pearls and read your field journal.'],
-  ];
-  const ship = mission ? button('Board the pod early', 'board-pod') : back('Freighter', 'freighter');
+  ].filter(([, id]) => !mission?.lastCall || !['solo', 'contracts'].includes(id));
+  const ship = mission?.lastCall ? '' : mission ? button('Board the pod early', 'board-pod') : back('Freighter', 'freighter');
   return `${heading('Prospecting port', 'Bakhroma Green', ship)}
     ${mission ? `<p class="desk-observation">Freight manifest · <strong>${e(MANIFESTS[mission.manifest].name)}</strong>
       · ${e(MANIFESTS[mission.manifest].terms)}</p>${riderLine(state, mission.manifest, true)}` : ''}
@@ -204,10 +204,11 @@ export function activityView(state) {
       ${actions(button(run.remaining ? 'Keep looking' : 'Pass this scan', 'pass', { value: candidates[0].id }) + stop)}</div>`;
   } else if (!crew || scouting) {
     const full = !scouting && run.cargo.length >= state.capacity;
-    const done = full || run.remaining === 0;
+    const tooLate = !scouting && remainingWindow(state) < 5;
+    const done = full || run.remaining === 0 || tooLate;
     content = done ? `<section class="field-stop career-card">${routeImage(route)}
-      <div><h2>${full ? 'Case full' : 'Range spent'}</h2>
-      <p>${full ? 'Your packed pearls are ready to take back to the dealer.' : 'Return with what you have.'}</p>
+      <div><h2>${full ? 'Case full' : tooLate ? 'Pickup approaching' : 'Range spent'}</h2>
+      <p>${tooLate ? 'No time for another pull. Bring the case back.' : full ? 'Your packed pearls are ready to return.' : 'Return with what you have.'}</p>
       ${actions(button('Return to port', 'leave', { primary: true }))}</div></section>`
       : `<section class="career-card survey-panel"><h2>Survey the ground</h2>
         ${run.observation ? `<p role="status">${e(run.observation)}</p>` : ''}${scouting ? '' : huntNote(state, route)}
@@ -274,7 +275,7 @@ function orderCard(state, order, pearls, chosen) {
   return `<section class="career-card dealer-order" data-order="${e(order.id)}">
     <p class="eyebrow">${e(terms.dealer)}</p><h2>${e(terms.name)}</h2>
     <p>${e(requirement)}</p>
-    <p class="order-reward">${e(pay)}${state.slingback?.run?.partner === 'trade' ? ' + 2 standing' : ''}</p>
+    <p class="order-reward">${e(pay)}${state.slingback?.run?.manifest === 'trade' ? ` + ${MANIFESTS.trade.orderPay} coins at docking` : ''}${state.slingback?.run?.partner === 'trade' ? ' + 2 standing' : ''}</p>
     ${target ? `<p class="career-inline-note">${e(target.rarity)} · ${e(target.signal)}</p>` : ''}
     ${eligible.length ? `<fieldset class="order-choices"><legend>Choose pearls · ${selected.length}/${terms.count}</legend>
       ${eligible.map((pearl) => `<label>
@@ -515,6 +516,7 @@ function contractSettlement(state, receipt) {
 export function receiptView(state, receipt = state.receipts.at(-1)) {
   if (!receipt) return `${heading('Receipts')}<p>No completed trips or shifts yet.</p>`;
   const solo = receipt.kind === 'solo';
+  const lastCall = state.slingback?.run?.lastCall;
   const { totals } = receipt;
   const scouting = receipt.terms.role === 'scout';
   const title = receipt.terms.name;
@@ -545,10 +547,10 @@ export function receiptView(state, receipt = state.receipts.at(-1)) {
         + (receipt.standingRepaid ? stat('Standing repaid', receipt.standingRepaid) : '')}</dl>
     ${solo ? tripReview(state, receipt) : scouting ? '' : `<p>${e(foreman(notable, receipt))}</p>`}
     ${solo ? actions((outstanding ? button('Review dealer offers', 'review-offers', { value: receipt.id, primary: true }) : '')
-        + button('Review repeat loadout', 'repeat', { value: receipt.id, primary: !outstanding })) : ''}
+        + (lastCall ? '' : button('Review repeat loadout', 'repeat', { value: receipt.id, primary: !outstanding }))) : ''}
     </section>${solo ? '' : contractSettlement(state, receipt)
       + actions((notable ? button(scouting ? 'Inspect trace' : 'Inspect specimen', 'receipt-find', { value: notable.id }) : '')
-        + button('See crew board', 'repeat-shift', { value: receipt.contract, primary: true }))}${goalCard(state, receipt)}`;
+        + (lastCall ? '' : button('See crew board', 'repeat-shift', { value: receipt.contract, primary: true })))}${goalCard(state, receipt)}`;
 }
 
 export function collectionView(state, journalRoute, findId, receipt) {

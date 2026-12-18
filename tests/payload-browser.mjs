@@ -37,7 +37,7 @@ async function capture(name, width) {
 function fixture() {
   const gear = ['case/4', 'kit/2', 'watch/wire'];
   const home = { ...createCareer(57), slingback: { serial: 0, log: [], hold: {
-    ...emptyHold(), gear, life: { 'watch/wire': 1 }, coins: 75,
+    ...emptyHold(), refit: 4, gear, life: { 'watch/wire': 1 }, coins: 75,
   } } };
   const inbound = act(home, 'startSlingback', { manifest: 'cargo', load: { coins: 25, gear }, seed: 57 });
   let port = act(inbound, 'landSlingback', { id: 1 });
@@ -134,7 +134,7 @@ try {
   await page.locator('[data-value="pearl/sample0"]').tap();
   await page.locator('[data-value="pearl/sample1"]').tap();
   assert.match(await page.locator('.weigh-dock').textContent(), /No bonus/);
-  assert.match(await page.locator('.ticket-terms').textContent(), /3 \/ 10 kinds aboard/);
+  assert.match(await page.locator('.ticket-terms').textContent(), /3 \/ 3 kinds aboard/);
   assert.deepEqual(errors, []);
   console.log('Mobile ticket passed from early boarding and the final case, with saved cargo, cancellation and a single settlement.');
 } finally {

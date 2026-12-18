@@ -9,7 +9,7 @@ import { liftView, mountLift } from './lift-view.js';
 import {
   activityView, collectionView, contractsView, dealerView, keptView, outfitterView, portView, receiptView, soloView,
 } from './views.js';
-import { confirmLeave, escape, goToBench } from './dom.js';
+import { button, confirmLeave, escape, goToBench } from './dom.js';
 import { freighterView, transitView, logbookView, slingbackRecap } from './slingback-view.js';
 import { slingbackView } from './slingback.js';
 import { mountPodFlight, preloadPodFlight } from './pod-flight.js';
@@ -167,12 +167,15 @@ export function startCareerUI(store, params, effects, settings) {
         journal: () => collectionView(state, 'all', inspected, receipt),
         pearl: () => state.pearls[inspected]?.status === 'kept' ? keptView(state.pearls[inspected]) : collectionView(state),
       }[view]?.() ?? portView(state));
+    const lastCall = state.slingback?.run?.lastCall && !['weigh', 'lift'].includes(view);
     const focus = document.activeElement?.dataset;
     root.innerHTML = `${shipView || view === 'weigh' ? '' : `<div class="career-ledger">
       <span><strong>${state.wallet}</strong> ${state.wallet === 1 ? 'coin' : 'coins'}</span>
       <span><strong>${state.reputation}</strong> standing</span><span><strong>${state.capacity}</strong> case ${state.capacity === 1 ? 'slot' : 'slots'}</span>
       ${state.standingDebt ? `<span class="standing-debt"><strong>${state.standingDebt}</strong> standing to repay</span>` : ''}
-    </div>`}${warning ? `<p class="career-warning" role="status">${escape(warning)}</p>` : ''}${routeView}`;
+    </div>`}${lastCall ? `<aside class="payload-notice">
+      <div><strong>Last call for the freighter</strong><small>Settle your accounts, then board. Passages closed.</small></div>
+      ${button('Board the pod', 'board-pod', { primary: true })}</aside>` : ''}${warning ? `<p class="career-warning" role="status">${escape(warning)}</p>` : ''}${routeView}`;
     if (store.problem) {
       for (const input of root.querySelectorAll('[data-rack], .stake-slider')) input.disabled = true;
       const available = ['view', 'run-recap', 'route', 'route-link', 'repeat', 'repeat-shift', 'review-offers', 'receipt-find',

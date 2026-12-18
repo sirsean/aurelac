@@ -35,8 +35,9 @@ export function weigh(state, excluded = state.slingback.run.ticket?.left ?? []) 
   const packed = items.filter((item) => !skip.has(item.id));
   const kg = packed.reduce((total, item) => total + item.kg, 0);
   const toolKg = packed.reduce((total, item) => total + (item.key ? item.kg : 0), 0);
-  const bay = podFor(state).payload;
-  const rack = MANIFESTS[run.manifest].allowance ?? 0;
+  // Keep the lift allowance promised to pods already on the ground.
+  const bay = run.budget ? podFor(state).payload : 13 + 2 * holdFor(state).refit;
+  const rack = !run.budget && run.manifest === 'collection' ? 16 : MANIFESTS[run.manifest].allowance ?? 0;
   const limit = bay + rack;
   const excess = Math.max(0, toolKg - bay, kg - limit);
   return { items, packed, broken, left, kg, limit, toolKg, bay, rack, excess };

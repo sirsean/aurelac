@@ -1,5 +1,5 @@
 // Test pilots use the same public actions and clues a human would see.
-import { riderFor } from '../src/career/riders.js';
+import { checkRider, riderFor } from '../src/career/riders.js';
 import { PARTNERSHIPS, SHARE_PRICE, REFITS, CATALOG, holdFor, podFor, inStock, shipyard, shipyardPrice } from '../src/career/freight.js';
 import { charges, canBlock, DETOUR } from '../src/career/roads.js';
 import { flightStats, remainingWindow } from '../src/career/slingback.js';
@@ -60,7 +60,7 @@ export function invest(run, action) {
       if (kind !== family || CATALOG[key].price <= equipped) return false;
       if (ownsGear(state, kind, id)) return true;
       if (ship.gear.includes(key) || !inStock(state, kind, id)) return false;
-      return state.wallet >= CATALOG[key].price + 45 && remainingWindow(state) >= 35;
+      return state.wallet >= CATALOG[key].price + 45 && remainingWindow(state) >= 12;
     }).sort((a, b) => CATALOG[b].price - CATALOG[a].price);
     if (better.length) {
       action(run, 'equip', { kind, id: better[0].split('/')[1], buy: true });
@@ -89,6 +89,8 @@ export function crossing(run, action) {
 export function recordFlight(run, entry) {
   const hold = holdFor(run.state);
   return {
+    seconds: Math.round(run.clock), budget: entry.budget, board: entry.reason,
+    orders: entry.stats.orderKinds, sales: entry.stats.sales, fixers: entry.stats.fixers,
     toolKg: entry.freight.toolKg, bay: entry.freight.bay, tools: entry.freight.tools, weight: entry.freight.kg, limit: entry.freight.limit, broken: entry.freight.broken,
     discarded: entry.freight.left, cargo: entry.cargo.length, premium: entry.premium,
     haulPay: entry.haulPay, scrap: entry.freight.scrap, purchases: entry.gearInvestment,
@@ -107,5 +109,5 @@ export function recordFlight(run, entry) {
 export function priority(state) {
   const stats = flightStats(state);
   const rider = riderFor(holdFor(state), state.slingback.run.manifest);
-  return rider.tasks.find(({ key, target }) => stats[key] < target);
+  return checkRider(rider, stats).tasks.find(({ progress, target }) => progress < target);
 }

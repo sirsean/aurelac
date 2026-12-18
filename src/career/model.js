@@ -121,6 +121,7 @@ export function createEncounterBench(state, encounter, now) {
     specimen: createSpecimen(encounter),
     harvest: createHarvest(encounter.seed, encounter),
     blade: {
+      shortPass: Boolean(state.slingback?.run?.budget),
       wear: state.gear.blades[state.gear.blade], grade: state.gear.blade, stone: state.gear.stone,
     },
     clock: 0, wall: now,
@@ -443,7 +444,17 @@ function launchIfWindowClosed(state) {
       if (state.activity?.incident) return;
     } else finishShift(state);
   }
-  state.slingback.run.costs.standby += window;
+  const { run } = state.slingback;
+  const receipt = state.receipts.at(-1);
+  // Keep the last paid tally accessible while a lamp is still lit. The
+  // clerk holds boarding for the dealer or crew, never for another trip.
+  const tally = receipt?.kind === 'crew' && receipt.terms.role === 'harvest' && receipt.results.length;
+  const dispatch = run.manifest === 'trade' && receipt?.finds?.length;
+  if (window > 0 && (run.lastCall || tally || dispatch)) {
+    run.lastCall = true;
+    return;
+  }
+  run.costs.standby += window;
   returnToFreighter(state, 'window');
 }
 
@@ -510,7 +521,9 @@ const actions = {
     port(state);
     checkTallyRoom(state);
     requireRule(state.slingback?.run, 'You are already on the freighter.');
-    returnToFreighter(state, 'early');
+    const { run } = state.slingback;
+    if (run.lastCall) run.costs.standby += remainingWindow(state);
+    returnToFreighter(state, run.lastCall ? 'window' : 'early');
   },
 
   dockSlingback(state, { id }) {

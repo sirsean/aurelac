@@ -1,7 +1,8 @@
 import { clamp } from './geometry.js';
 import { BLADES, STONES } from './career/content.js';
 
-const travelToDull = 4600;
+// A basic edge starts to drag around the fourth shell on the short pass.
+const travelToDull = (blade) => blade.shortPass ? 1350 : 4600;
 const dragStartsAt = 0.62;
 const sharpeningTravel = 340;
 
@@ -16,7 +17,7 @@ export function bladeDrag(blade) {
 }
 
 export function wearBlade(blade, travel) {
-  if (blade) blade.wear = clamp(blade.wear + travel / travelToDull * (BLADES[blade.grade]?.wear ?? 1));
+  if (blade) blade.wear = clamp(blade.wear + travel / travelToDull(blade) * (BLADES[blade.grade]?.wear ?? 1));
 }
 
 export function beginSharpening(location) {

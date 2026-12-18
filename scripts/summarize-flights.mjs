@@ -20,7 +20,7 @@ for (const { rows } of careers) {
   const seen = new Set();
   for (const [index, row] of rows.entries()) {
     assert.equal(row.id, index + 1);
-    assert.equal(row.spent, 200, 'Expected a full flight.');
+    assert.equal(row.spent, row.budget ?? 200, 'Expected a full flight.');
     const last = rows[index - 1];
     if (row.discarded) {
       assert.ok(row.weight <= row.limit && row.toolKg <= row.bay && row.toolKg <= row.weight);
@@ -56,6 +56,22 @@ console.table([...new Set(careers.map((c) => c.profile))].sort().map((profile) =
   return { profile, ...checkpoint(group, 50), hit: rows.filter((r) => r.lost > 0).length };
 }));
 const all = careers.flatMap(({ rows }) => rows);
+if (all.every((row) => Number.isFinite(row.seconds))) {
+  const timings = (group) => {
+    const rows = group.flatMap((c) => c.rows);
+    const times = rows.map((r) => r.seconds).sort((a, b) => a - b);
+    return {
+      count: times.length, p50: median(times), p95: times[Math.ceil(times.length * .95) - 1],
+      max: times.at(-1), over300: times.filter((s) => s > 300).length,
+      pulls: median(rows.map((r) => r.attempts)), outings: median(rows.map((r) => r.outings)),
+      score: median(rows.map((r) => r.score)), net: median(rows.map((r) => r.net)),
+      jobs: rows.filter((r) => r.rider.met).length, noWork: rows.filter((r) => !r.attempts && !r.fixers).length,
+    };
+  };
+  console.table(Object.fromEntries(['all', ...new Set(careers.map(c => c.profile)), 'learning', 'steady', 'expert']
+    .map((name) => [name, careers.filter((c) => name === 'all' || c.profile === name || c.skill === name)])
+    .filter(([, group]) => group.length).map(([name, group]) => [name, timings(group)])));
+}
 const incidents = all.flatMap(({ hazards }) => hazards);
 console.log({
   flights: all.length, outings: sum(all.map((r) => r.outings)), attempts: sum(all.map((r) => r.attempts)),

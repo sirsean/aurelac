@@ -7,7 +7,7 @@ import { requireRule } from './rules.js';
 
 const risk = { local: 0, flats: .13, deep: .24, vermilion: .31, blackridge: .38, channel: .56 };
 export const roadNames = { spores: 'Corrosive spores', bandits: 'Bandit patrol' };
-export const DETOUR = 18;
+export const DETOUR = 9;
 
 export function roadRisk(route) {
   return risk[route] >= .5 ? 'Extreme' : risk[route] >= .3 ? 'High' : risk[route] >= .2 ? 'Moderate' : 'Low';

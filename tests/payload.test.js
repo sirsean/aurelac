@@ -69,7 +69,7 @@ test('frame upgrades reuse the fitted tool, and new purchases have full life at 
 });
 
 test('the final lamp stops for an overweight pod, and only a legal ticket launches once', () => {
-  const port = fill(start(), 7);
+  const port = fill(start(home({ refit: 4 })), 7);
   const field = act(port, 'depart', { route: 'local' });
   field.slingback.run.costs.scan += remainingWindow(field) - 1;
   const scale = restore(act(field, 'search', { cell: 0 }));
@@ -101,7 +101,7 @@ test('the final lamp stops for an overweight pod, and only a legal ticket launch
 
 test('choosing tools or pearls changes both the ship locker and actual proceeds', () => {
   const tool = 'case/4';
-  const port = fill(start(home({ gear: [tool], coins: 31 }), [tool], 'cargo', 30), 6);
+  const port = fill(start(home({ gear: [tool], coins: 31, refit: 4 }), [tool], 'cargo', 30), 6);
   port.pearls[5] = pearl('5', 'aurora', 'Large', 80);
   port.pearls.sold = { ...pearl('sold'), status: 'sold' };
   port.pearls.lost = { ...pearl('lost'), status: 'stolen' };
@@ -143,7 +143,7 @@ test('a lost collection specimen no longer satisfies the charter or its bonus', 
 
 test('a specimen rack cannot carry overflow tools, both suggestions fit and salvage has distinct IDs', () => {
   const keys = ['case/6', 'drive/mule', 'guard/wash'];
-  let port = start(home({ gear: keys }), keys, 'collection');
+  let port = start(home({ gear: keys, refit: 4 }), keys, 'collection');
   for (let i = 0; i < 4; i++) {
     port = trip(port);
     port.receipts.at(-1).salvage = 'scanner/dual';
@@ -199,7 +199,7 @@ test('the freight fee is paid once for a full solo case at port, independent of 
     for (const p of Object.values(port.pearls)) p.status = 'sold';
     const entry = finish(port).slingback.log[0];
     assert.equal(entry.haulPay, fee);
-    assert.equal(entry.freight.credit, fee);
+    assert.equal(entry.freight.credit, fee + entry.freight.sealPay);
     assert.equal(entry.components.value, 0);
   }
 });

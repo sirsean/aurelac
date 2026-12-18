@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { applyCareer, createCareer } from '../src/career/model.js';
-import { extractionUnits, remainingWindow } from '../src/career/slingback.js';
+import { extractionUnits, remainingWindow, SLINGBACK_BUDGET } from '../src/career/slingback.js';
 import { CAREER_KEY } from '../src/career/store.js';
 import { harvestWithGestures } from './fixtures/career-harvest.mjs';
 import { observeRecordedAudio } from './fixtures/recorded-audio.mjs';
@@ -70,26 +70,27 @@ try {
   assert.equal(await lights('green').count(), 12);
   let state = await snapshot();
   assert.equal(state.wallet, 0);
-  assert.equal(remainingWindow(state), 200);
+  assert.equal(remainingWindow(state), SLINGBACK_BUDGET);
   await page.reload();
   await heading('Prospecting port').waitFor();
-  assert.equal(remainingWindow(await snapshot()), 200);
+  assert.equal(remainingWindow(await snapshot()), SLINGBACK_BUDGET);
 
   await page.getByRole('button', { name: /^Solo / }).tap();
   await press('Depart');
   await page.getByRole('button', { name: /^Scan A1,/ }).tap();
-  assert.equal(remainingWindow(await snapshot()), 195);
+  assert.equal(remainingWindow(await snapshot()), SLINGBACK_BUDGET - 5);
   await press('Harvest');
   await heading('Harvest bench').waitFor();
   assert.ok((await snapshot()).activity.working);
   await page.reload();
   await heading('Harvest bench').waitFor();
-  assert.equal(await lights('green').count(), 12);
+  assert.ok(await lights('yellow').count() > 0);
+  assert.ok(await lights('green').count() > 0);
 
   // Stage a clean, fully worked specimen on its already-paid final pull.
   state = await snapshot();
   const { encounter } = state.activity.working;
-  state.slingback.run.costs.harvest += remainingWindow(state) - 64;
+  state.slingback.run.costs.harvest += remainingWindow(state) - Math.round(SLINGBACK_BUDGET * .32);
   await page.evaluate(([key, value]) => localStorage.setItem(key, JSON.stringify(value)), [CAREER_KEY, state]);
   await page.reload();
   await heading('Harvest bench').waitFor();

@@ -1,19 +1,19 @@
 import { CASE_PRICES, SUPPLY_KITS } from './content.js';
 import { GEAR, gearList, ownsGear } from './economy.js';
 import { crewRoll } from './contracts.js';
-import { checkRider, riderFor } from './riders.js';
+import { checkRider, jobProgress, riderFor } from './riders.js';
 import { requireRule } from './rules.js';
 
 export const REFITS = [
-  { name: 'Parcel pod', mounts: 3, limit: 90, payload: 13, standing: 0, cost: 0, seals: 0 },
-  { name: 'Cargo rails', mounts: 4, limit: 150, payload: 15, standing: 0, cost: 350, seals: 2 },
-  { name: 'Guild registry', mounts: 4, limit: 220, payload: 17, standing: 6, cost: 950, seals: 5 },
-  { name: 'Belly rack', mounts: 5, limit: 300, payload: 19, standing: 10, cost: 1700, seals: 9 },
-  { name: 'Channel permit', mounts: 5, limit: 390, payload: 21, standing: 16, cost: 2600, seals: 15 },
-  { name: 'Freight cradle', mounts: 6, limit: 480, payload: 23, standing: 20, cost: 3400, seals: 22 },
-  { name: 'Ridge charter', mounts: 6, limit: 600, payload: 25, standing: 25, cost: 4600, seals: 30 },
-  { name: 'Long-haul frame', mounts: 7, limit: 750, payload: 27, standing: 32, cost: 5900, seals: 40 },
-  { name: 'Independent berth', mounts: 8, limit: 980, payload: 29, standing: 40, cost: 7400, seals: 52 },
+  { name: 'Parcel pod', mounts: 3, limit: 90, payload: 9, standing: 0, cost: 0, seals: 0 },
+  { name: 'Cargo rails', mounts: 4, limit: 150, payload: 10, standing: 4, cost: 55, seals: 2 },
+  { name: 'Guild registry', mounts: 4, limit: 220, payload: 11, standing: 10, cost: 110, seals: 5 },
+  { name: 'Belly rack', mounts: 5, limit: 300, payload: 12, standing: 16, cost: 205, seals: 9 },
+  { name: 'Channel permit', mounts: 5, limit: 390, payload: 13, standing: 24, cost: 265, seals: 14 },
+  { name: 'Freight cradle', mounts: 6, limit: 480, payload: 14, standing: 32, cost: 330, seals: 20 },
+  { name: 'Ridge charter', mounts: 6, limit: 600, payload: 15, standing: 40, cost: 420, seals: 26 },
+  { name: 'Long-haul frame', mounts: 7, limit: 750, payload: 16, standing: 52, cost: 530, seals: 33 },
+  { name: 'Independent berth', mounts: 8, limit: 980, payload: 17, standing: 60, cost: 680, seals: 41 },
 ];
 
 export const PARTNERSHIPS = {
@@ -22,7 +22,8 @@ export const PARTNERSHIPS = {
   collection: { name: 'Survey station', detail: 'One extra chance at an echo on every solo scan.' },
   crew: { name: 'Archive seat', detail: 'Start with 75 standing and access to every fixer.' },
 };
-export const SHARE_PRICE = 6200;
+export const SEAL_PAY = 22;
+export const SHARE_PRICE = 575;
 
 function canSpendAboard(state, price) {
   return !state.slingback?.run && holdFor(state).coins - (state.slingback?.plan?.coins ?? 0) >= price;
@@ -156,13 +157,17 @@ export function validateFreight(state) {
   const { coins, gear, refit, seals, ranks, attempts = {}, shares = [] } = ship.hold;
   const count = (n) => Number.isSafeInteger(n) && n >= 0;
   const validProgress = (map) => map && Object.entries(map).every(([id, n]) => Object.hasOwn(PARTNERSHIPS, id) && count(n));
+  const validJobs = (jobs = {}) => jobs && Object.entries(jobs).every(([id, tasks]) =>
+    Object.hasOwn(PARTNERSHIPS, id) && tasks && Object.values(tasks).every((task) =>
+      count(task?.progress) && (task.seen === undefined || Array.isArray(task.seen)
+        && task.seen.every((key) => typeof key === 'string') && new Set(task.seen).size === task.progress)));
   const validLife = (life = {}, keys) => life && Object.entries(life).every(([key, n]) =>
     keys.includes(key) && count(n) && n > 0 && n <= CATALOG[key]?.life);
   requireRule(count(coins) && count(refit) && REFITS[refit] && count(seals)
     && Array.isArray(gear) && new Set(gear).size === gear.length && gear.every((key) => Object.hasOwn(CATALOG, key))
     && (!ship.hold.plans || Array.isArray(ship.hold.plans) && ship.hold.plans.every((key) => shipyard.includes(key)))
     && validLife(ship.hold.life, gear) && validLife(ship.run?.life, ship.run?.load?.gear ?? [])
-    && validProgress(ranks) && validProgress(attempts)
+    && validProgress(ranks) && validProgress(attempts) && validJobs(ship.hold.jobs)
     && Array.isArray(shares) && shares.every((id) => Object.hasOwn(PARTNERSHIPS, id)),
     'The ship locker could not be read. Your existing data is still on this device.');
   if (ship.plan) validateLoad(state, ship.plan);
@@ -231,17 +236,24 @@ export function settleFreight(state, entry, payload) {
     else delete life[key];
   }
   const seals = Number(entry.score >= 50) + Number(Boolean(earned));
+  const jobs = { ...hold.jobs };
   const ranks = { ...hold.ranks };
   const attempts = { ...hold.attempts };
   if (earned) {
     ranks[entry.manifest] = rider.number;
     delete attempts[entry.manifest];
-  } else if (entry.score >= 50) attempts[entry.manifest] = rider.attempts + 1;
-  const credit = entry.wallet + entry.aboardValue + scrap + entry.haulPay;
+    delete jobs[entry.manifest];
+  } else {
+    const progress = jobProgress(rider);
+    if (Object.keys(progress).length) jobs[entry.manifest] = progress;
+    if (entry.score >= 50) attempts[entry.manifest] = rider.attempts + 1;
+  }
+  const sealPay = seals * SEAL_PAY;
+  const credit = entry.wallet + entry.aboardValue + scrap + entry.haulPay + entry.orderPay + sealPay;
   const coins = hold.coins + credit;
-  entry.freight = { load, credit, net: credit - load.coins, coins, scrap, acquired, seals, prize,
+  entry.freight = { load, credit, sealPay, net: credit - load.coins, coins, scrap, acquired, seals, prize,
     rider, renewed, broken: payload.broken, tools: toolCount,
     toolKg: payload.toolKg, bay: payload.bay, kg: payload.kg, limit: payload.limit,
     left: payload.left.map(({ key, pearl, kg, value }) => key ? { key, kg } : { kind: pearl.appraisal.kind, kg, value }) };
-  return { ...hold, coins, life, gear: [...gear], seals: hold.seals + seals, ranks, attempts };
+  return { ...hold, coins, life, gear: [...gear], seals: hold.seals + seals, ranks, attempts, ...(Object.keys(jobs).length || hold.jobs ? { jobs } : {}) };
 }

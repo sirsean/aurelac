@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { applyGameAction, createCareer } from '../src/career/model.js';
 import { CAREER_KEY } from '../src/career/store.js';
-import { CATALOG, emptyHold } from '../src/career/freight.js';
+import { CATALOG, emptyHold, REFITS } from '../src/career/freight.js';
 import { harvestWithGestures } from './fixtures/career-harvest.mjs';
 
 const url = process.env.AURELAC_TEST_URL ?? 'http://127.0.0.1:3000';
@@ -66,8 +66,8 @@ try {
   assert.equal(await page.locator('[data-rack="case"]').inputValue(), 'case/5');
   await capture('locker', 390);
   await capture('locker', 1180);
-  await tap('Fit · 7400 coins');
-  await tap('2850 coins');
+  await tap(`Fit · ${REFITS[8].cost} coins`);
+  await tap(`${CATALOG['drive/courier'].price} coins`);
   await page.locator('#career-confirm [value=confirm]').tap();
   await choose('drive', 'courier');
   await capture('partnerships', 320);
@@ -79,7 +79,7 @@ try {
   assert.equal(landed.kitTier, 2);
   assert.equal(landed.wallet, 20);
   assert.equal(landed.gear.drive, 'courier');
-  assert.equal(landed.slingback.hold.coins, 4730);
+  assert.equal(landed.slingback.hold.coins, 15000 - REFITS[8].cost - CATALOG['drive/courier'].price - 20);
   await tap(/^Solo /);
   await tap('Sweep map');
   const read = await saved();

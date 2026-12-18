@@ -22,6 +22,7 @@ if (!Number.isInteger(flights) || flights < 1 || flights > 1 && (!args.has('--sl
 if (args.has('--pack') && !['tools', 'collection'].includes(args.get('--pack'))) {
   throw new Error('Use --pack=tools or --pack=collection.');
 }
+const practice = args.has('--practice');
 const pilot = flights > 1 ? await import('./flight-policy.mjs') : null;
 if (!output || ![count, horizon, shard, shards].every(Number.isInteger)
     || count < 1 || horizon < 1 || shard < 0 || shard >= shards
@@ -206,7 +207,7 @@ function doHarvest(run, encounter) {
   run.benchTime += result.duration / 1000;
   run.attempts++;
   run[grade]++;
-  run.clock += result.duration / 1000 + (grade === 'ruined' ? 4 : 2);
+  run.clock += result.duration / 1000 + (grade === 'ruined' ? 7.5 : 3);
   run.state = result.state;
   if (grade !== 'ruined') {
     run.finishedBench++;
@@ -259,7 +260,9 @@ function targetOrder(run) {
     const value = orderValue(run.state, order, []);
     const boost = terms.slot === 'commission' ? 45 : terms.slot === 'archive' ? (run.state.gear.scanner === 'spectral' ? 28 : -35)
       : terms.slot === 'bounty' ? 24 : terms.slot === 'gear' ? 26 : 5;
-    if (pilot && run.rider?.key === 'rewardKinds'
+    if (pilot && run.rider?.key === 'bounties' && terms.flat) return 150;
+    if (pilot && run.rider?.key === 'orderKinds' && run.rider.seen?.includes(order.template)) return -20;
+    if (pilot && run.rider?.key === 'rewardKinds' && !run.rider.seen?.includes(sling.rewardKind(order.template))
         && ![...run.distinctOrders].some((id) => ORDERS[id].slot === terms.slot)) return 130 + boost;
     const idle = run.orderPursuit[order.id] ?? 0;
     return boost + Math.min(80, value) * 0.56 + matches(run, order).length * 15 - idle * 16 - (terms.condition === 'pristine' ? 8 : 0);
@@ -269,7 +272,7 @@ function targetOrder(run) {
 
 function chooseRoute(run, order) {
   const { state, profile } = run;
-  if ((!pilot && state.soloTrips === 0) || state.capacity < 2 && profile === 'bulk') return 'local';
+  if ((!pilot && state.soloTrips === 0) || state.capacity < 2 && profile === 'bulk') return canBook(state, 'local') ? 'local' : null;
   const rule = ORDERS[order?.template];
   const target = rule?.route ?? rule?.grounds ?? (rule?.slot === 'commission' ? 'local' : null);
   const assess = (id) => {
@@ -281,7 +284,7 @@ function chooseRoute(run, order) {
     if (profile === 'collector') {
       for (const [family, pool] of route.pearls.entries()) {
         for (const [kind, weight] of Object.entries(pool)) {
-          if (!run.discovered.has(kind)) value += chance * route.weights[family] * weight * (rarity[PEARL_KINDS[kind].rarity] >= 5 ? 0.15 : 0.012);
+          if (!run.discovered.has(kind) && !run.rider?.seen?.includes(kind)) value += chance * route.weights[family] * weight * (rarity[PEARL_KINDS[kind].rarity] >= 5 ? 0.15 : 0.012);
         }
       }
       if (!run.distinctRoutes.has(id)) value += 16;
@@ -289,7 +292,7 @@ function chooseRoute(run, order) {
     if (pilot) {
       const rider = run.rider;
       if (roads.wreckSite(state) === id && profile !== 'bulk') value += 17;
-      if (rider?.key === 'productiveGrounds' && !state.receipts.some((r) => r.route === id && r.finds?.length)) value += 48;
+      if (rider?.key === 'productiveGrounds' && !rider.seen?.includes(id) && !state.receipts.some((r) => r.route === id && r.finds?.length)) value += 48;
       if (rider?.key === 'rareSolo' || rider?.key === 'exceptional' || rider?.key === 'sales') value += route.weights[2];
       if (id === 'channel' && rider?.key === 'channel') value += 100;
       if (state.slingback.run.readings?.[id]) value -= 110;
@@ -312,7 +315,7 @@ function bestCandidate(run, posting) {
     const [signal, estimate] = echo.split(' · likely ');
     const rarityRead = signal === 'Double echo' ? 5 : node.shell === 'rare' ? 3 : node.shell === 'unusual' ? 2 : 1;
     const desired = target && (estimate ? estimate === PEARL_KINDS[target].name : signal === PEARL_KINDS[target].signal);
-    const missing = estimate && !run.discovered.has(node.intrinsic.kind);
+    const missing = estimate && !run.discovered.has(node.intrinsic.kind) && !run.rider?.seen?.includes(node.intrinsic.kind);
     const emphasis = run.profile === 'bulk' ? 2 : 4.5;
     return (desired ? 35 : 0) + (missing && run.profile === 'collector' ? 20 : 0)
       + (node.presentation === 'tight' ? (run.profile === 'bulk' ? -7 : -2) : 0) + rarityRead * emphasis;
@@ -351,7 +354,7 @@ function solo(run, route, posting) {
   run.sameRoute = route === run.lastRoute ? run.sameRoute + 1 : 1;
   run.lastRoute = route;
   while (run.state.activity?.remaining > 0 && !run.state.activity.incident && run.state.activity.cargo.length < run.state.capacity) {
-    if (!fits(run, harvestEstimate(run) + firstFieldDelay[route] + (run.profile === 'bulk' ? 1 : 8))) break;
+    if (windowLeft(run.state) < 5 || !fits(run, harvestEstimate(run) + firstFieldDelay[route] + (run.profile === 'bulk' ? 1 : 8))) break;
     action(run, 'search', { cell: bestCell(run.state, run.profile === 'collector' || run.profile === 'orders') }, 2.8);
     const encounter = bestCandidate(run, posting);
     if (!encounter) continue;
@@ -393,7 +396,7 @@ function crewOption(run, index) {
     const terms = CONTRACTS[id];
     if (pilot && run.rider?.key === 'deliveries' && terms.role === 'scout') return -40;
     if (pilot && run.rider?.key === 'traces' && terms.role === 'scout') return 99;
-    if (pilot && run.rider?.key === 'fixers' && !run.distinctContracts.has(id)) return 98;
+    if (pilot && run.rider?.key === 'fixers' && !run.distinctContracts.has(id) && !run.rider.seen?.includes(id)) return 98;
     if (pilot && run.rider?.key === 'shares' && terms.patron) return 99;
     const fresh = run.distinctContracts.has(id) ? 0 : 14;
     if (terms.role === 'scout') {
@@ -535,7 +538,8 @@ function career(index, previous, flight = 0) {
   const seed = (11805 + Math.imul(Math.floor(index / profiles.length), 2654435761)) >>> 0;
   const profile = pilot && cohort === 4 ? profiles[flight % 5] : profiles[cohort];
   const sampleIndex = Math.floor(index / profiles.length);
-  const skill = ['learning', 'steady', 'expert'][sampleIndex % 3];
+  const baseline = ['learning', 'steady', 'expert'][sampleIndex % 3];
+  const skill = practice && baseline === 'learning' && flight >= 10 ? 'steady' : baseline;
   const run = {
     cover: args.has('--protect-bulk') && cohort === 0,
     profile, skill, state: previous ?? createCareer(seed), random: (seed ^ 0x9e3779b9 ^ Math.imul(flight, 1597334677)) >>> 0, risk: sampleIndex % 2 === 0,
@@ -560,7 +564,7 @@ function career(index, previous, flight = 0) {
     run.newMilestones = [];
     if (!fits(run, 21)) break;
     board(run);
-    if (fits(run, 110) && windowLeft(run.state) >= 19) gearPlan(run);
+    if (fits(run, 110) && windowLeft(run.state) >= (pilot ? 10 : 19)) gearPlan(run);
     if (pilot) run.rider = pilot.priority(run.state);
     const job = crewOption(run, index);
     const posting = job ? null : targetOrder(run);
@@ -577,7 +581,7 @@ function career(index, previous, flight = 0) {
     if (finishing(run.state)) break;
     payAtPort(run, result.ids);
     rows.push(snapshot(run, index + 1, result.fieldStart, safeAt, result.route, job ? CONTRACTS[job].role ?? 'harvest' : 'solo'));
-    if (safeAt > workDeadline) break;
+    if (safeAt > workDeadline || run.state.slingback?.run?.lastCall) break;
     if (!sling && !args.has('--full-history')) compactAtPort(run.state);
   }
   if (sling) {
@@ -591,6 +595,8 @@ function career(index, previous, flight = 0) {
     }
     const entry = run.state.slingback.log.at(-1);
     action(run, 'dockSlingback', { id: entry.id });
+    // Include both full pod sequences plus time to stage freight and sign off.
+    run.clock += 12 + 11 + 7 + (entry.freight?.left.length ? 12 : 0);
     if (pilot) return { state: run.state, record: pilot.recordFlight(run, entry), skill };
     return { index, seed, profile, skill, seconds: Math.round(run.clock), entry };
   }
@@ -619,5 +625,5 @@ for (const index of indices.filter((index) => index % shards === shard)) {
 }
 await writeFile(output, JSON.stringify({
   expanded, count, pack: args.get('--pack') ?? 'profile', cohortSize: indices.length, flights, protectedBulk: args.has('--protect-bulk'),
-  horizon, shard, shards, sessionMinutes, boardingSeconds, pace, careers: results,
+  horizon, shard, shards, sessionMinutes, boardingSeconds, pace, practice, careers: results,
 }));
