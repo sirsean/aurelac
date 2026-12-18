@@ -55,6 +55,7 @@ export function restoreWorkbench(saved, clock, wall = Date.now()) {
   specimen.wetnessTime += shift;
   dryMembrane(specimen, clock);
   harvest.layoutSeed = specimen.layoutSeed;
+  harvest.layoutVersion = specimen.layoutVersion;
   harvest.intrinsic = { ...node.pearl, ...harvest.intrinsic };
   harvest.pearl.pattern ??= node.seed;
   for (const coating of harvest.pearl.coating) {
@@ -64,7 +65,7 @@ export function restoreWorkbench(saved, clock, wall = Date.now()) {
   }
   for (const blister of harvest.blisters) {
     blister.started += shift;
-    blister.timing = node.timing;
+    if (blister.timing?.seed === undefined) blister.timing = node.timing;
     blister.foldContrast = node.foldContrast;
   }
   if (harvest.rupture) harvest.rupture.at += shift;

@@ -1,6 +1,9 @@
-import { SEAM, between, clamp, closestSeam, distance, layoutFor, offset, openingAt, openingHalfWidth, point } from './geometry.js';
+import { between, clamp, closestSeam, distance, layoutFor, offset, openingAt, openingHalfWidth, openingLip, point } from './geometry.js';
 import { COMMON_NODE, nodeFor } from './nodes.js';
+import { makeBlisters, blisterPose } from './blisters.js';
 import { wearBlade } from './blade.js';
+
+export { blisterPose };
 
 export const PEARL_CENTER = point(144, 182);
 export const CASE_CENTER = point(291, 215);
@@ -8,7 +11,7 @@ export const RUPTURE_DURATION = 5500;
 
 const nickAt = 10;
 const ruptureAt = 29;
-const foldLength = 24;
+const foldLength = (blister) => blister.length ?? 24;
 const foldRadius = 5.6;
 const closingGrace = 110;
 const sprayDuration = 450;
@@ -46,43 +49,31 @@ export function createHarvest(seed = COMMON_NODE.seed, { undercoatPatch = -1, pa
 
 export function openBlisters(harvest, specimen, time) {
   if (harvest.stage !== 'membrane') return;
+  if (specimen.layoutVersion === 2 && specimen.cut.some(Boolean) && specimen.attachments.every((item) => item.state !== 'attached')) {
+    // When the last flap releases, the lobe spreads to its resting width.
+    // Leave room for the end folds even after a short or torn incision.
+    specimen.cut.fill(true, 4, specimen.cut.length - 4);
+  }
   const opening = openingAt(specimen.cut, 0.51);
   if (!opening) return;
   const node = nodeFor(specimen.seed);
   const { seam } = layoutFor(specimen);
   harvest.layoutSeed = specimen.layoutSeed;
+  harvest.layoutVersion = specimen.layoutVersion;
   harvest.presentation = specimen.presentation;
   harvest.opening = opening;
-  harvest.pocket = offset(seam[Math.round((opening.start + opening.end) / 2)], 5);
+  const middle = Math.round((opening.start + opening.end) / 2);
+  harvest.pocket = seam[middle].across ? openingLip(seam, opening, middle, 0) : offset(seam[middle], 5);
   harvest.damage.incisionNicks = specimen.nicks.length;
   harvest.damage.peelTears = specimen.attachments.filter(({ state }) => state === 'torn').length;
   harvest.damage.membrane = harvest.damage.incisionNicks * 2 + harvest.damage.peelTears * 4;
-  harvest.blisters = node.blisters.map(({ along, across, angle }, index) => {
-    const segment = Math.round(opening.start + along * (opening.end - opening.start));
-    const sample = seam[segment];
-    const center = offset(sample, openingHalfWidth(opening, segment) * across);
-    const original = SEAM[segment].normal;
-    const tilt = Math.atan2(sample.normal.y, sample.normal.x) - Math.atan2(original.y, original.x);
-    return {
-      center, index, axis: point(Math.cos(angle + tilt), Math.sin(angle + tilt)),
-      cut: Array(5).fill(false), acid: 0, removed: false, started: time,
-      timing: node.timing, foldContrast: node.foldContrast,
-    };
-  });
+  harvest.blisters = makeBlisters(node, specimen, seam, opening, time);
   harvest.stage = 'blisters';
-}
-
-export function blisterPose(blister, time) {
-  const { cycle, slack, stagger } = blister.timing;
-  const phase = (Math.max(0, time - blister.started) + stagger * blister.index) % cycle;
-  const settled = phase < slack;
-  const swell = settled ? 0 : Math.sin((phase - slack) * Math.PI / (cycle - slack));
-  return { settled, swell, slackLeft: settled ? slack - phase : 0 };
 }
 
 export function blisterFold(blister, progress) {
   const { center, axis } = blister;
-  const along = (progress - 0.5) * foldLength;
+  const along = (progress - 0.5) * foldLength(blister);
   return point(center.x + axis.x * along + axis.y * 7, center.y + axis.y * along - axis.x * 7);
 }
 
@@ -93,7 +84,7 @@ export function readyToLift(blister) {
 function foldProgress(blister, location) {
   const { center, axis } = blister;
   const along = (location.x - center.x) * axis.x + (location.y - center.y) * axis.y;
-  return clamp(along / foldLength + 0.5);
+  return clamp(along / foldLength(blister) + 0.5);
 }
 
 function findBlister(harvest, location, tool) {
@@ -116,6 +107,14 @@ function findBlister(harvest, location, tool) {
 export function dragClearsOpening(harvest, location) {
   const { opening } = harvest;
   const { seam } = layoutFor(harvest);
+  if (seam[0].across) {
+    const normal = seam[0].across;
+    const dx = location.x - seam[0].x;
+    const dy = location.y - seam[0].y;
+    const t = (dx * normal.y - dy * normal.x) / distance(seam[0], seam.at(-1));
+    const index = clamp(Math.round(t * (seam.length - 1)), opening.start, opening.end);
+    return distance(location, openingLip(seam, opening, index, 0)) > openingHalfWidth(opening, index) + 10;
+  }
   const index = clamp(closestSeam(seam, location).index, opening.start, opening.end);
   return distance(location, seam[index]) > openingHalfWidth(opening, index) + 10;
 }
@@ -265,7 +264,7 @@ function cutBlister(harvest, gesture, location, travel, time) {
     const index = Math.min(blister.cut.length - 1, Math.floor(progress * blister.cut.length));
     const newCut = !blister.cut[index];
     blister.cut[index] = true;
-    if (newCut) wearBlade(blade, foldLength / blister.cut.length);
+    if (newCut) wearBlade(blade, foldLength(blister) / blister.cut.length);
     if (readyToLift(blister)) return 'blister-cut';
     return newCut ? 'cut-part' : null;
   }

@@ -503,9 +503,10 @@ function drawOpening(ctx, specimen, ranges, pose, gesture, grain, drawInterior) 
   for (const { path, lip } of ranges) {
     ctx.save();
     ctx.clip(path);
-    drawInterior?.();
     drawMembrane(ctx, specimen, pose, grain);
     drawDamage(ctx, specimen);
+    // A torn remnant lies behind the exposed blisters and their cutting cues.
+    drawInterior?.();
     drawDiffuserContact(ctx, gesture);
     line(ctx, path, '#46261f65', 10);
     line(ctx, lip, '#af664e73', 5.8);

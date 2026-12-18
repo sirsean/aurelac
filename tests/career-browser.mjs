@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { BOARD, layoutFor, between, point } from '../src/geometry.js';
-import { CASE_CENTER, PEARL_CENTER, blisterFold, pearlIsClean } from '../src/harvest.js';
+import { CASE_CENTER, PEARL_CENTER, blisterFold, blisterPose, pearlIsClean } from '../src/harvest.js';
 import { applyCareer, emptyStock } from '../src/career/model.js';
 import { eligibleForOrder, orderTotal } from '../src/career/economy.js';
 import { CAREER_KEY } from '../src/career/store.js';
@@ -84,12 +84,14 @@ async function harvestOne({ crew = false, salvage = false } = {}) {
     assert.notEqual(peelFront(advanced.specimen), index, await page.locator('#feedback').textContent());
   }
 
-  for (const blister of (await working()).harvest.blisters) {
+  const { blisters } = (await working()).harvest;
+  assert.ok(blisters.length >= 4 && blisters.length <= 7);
+  await screenshot(crew ? 'crew-blisters' : 'solo-blisters');
+  for (const blister of blisters) {
     await tool('Blade');
-    await page.waitForFunction(({ started, timing, index }) => {
-      const phase = (Math.max(0, performance.now() - started) + timing.stagger * index) % timing.cycle;
-      return phase >= 30 && phase < timing.slack * 0.46;
-    }, blister, { timeout: blister.timing.cycle + 1800 });
+    const clock = () => page.evaluate(() => performance.now());
+    const pose = blisterPose(blister, await clock());
+    if (pose.slackLeft < 480) await page.waitForTimeout(pose.next + 25);
     await touch(Array.from({ length: 12 }, (_, index) => blisterFold(blister, index / 11)));
     await status('fold is free');
     await tool('Grip');
@@ -141,6 +143,8 @@ async function checkMatureCareer() {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
     let state = landedSlingback(11805);
+    // Resume a six-pearl outing signed before short Slingbacks.
+    delete state.slingback.run.budget;
     state.wallet = 500;
     state.soloTrips = 1;
     for (let capacity = 2; capacity <= 6; capacity++) state = step(state, 'buyCase', { capacity });

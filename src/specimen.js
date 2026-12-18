@@ -8,7 +8,7 @@ import { CONDITIONS } from './career/content.js';
 
 export function createSpecimen({ seed = COMMON_NODE.seed, layoutSeed, presentation, condition } = {}) {
   const specimen = {
-    seed, layoutSeed, presentation, condition,
+    seed, layoutSeed, presentation, condition, layoutVersion: layoutSeed === undefined ? 1 : 2,
     cut: Array(TUNING.seamSegments).fill(false),
     attachments: [],
     wetnessTime: 0,
@@ -71,9 +71,11 @@ export function beginGesture(specimen, tool, location, time = 0, blade, applicat
   const front = tool === 'grip' ? peelFront(specimen) : -1;
   const drag = tool === 'blade' ? bladeDrag(blade) : 0;
   const { seam, anchors } = layoutFor(specimen);
-  const step = tool === 'blade' && specimen.presentation
-    ? Math.min(TUNING.contactStep, (seam.at(-1).x - seam[0].x) / TUNING.seamSegments * 0.92)
-    : TUNING.contactStep;
+  let step = TUNING.contactStep;
+  if (tool === 'blade' && (specimen.presentation || specimen.layoutVersion === 2)) {
+    const span = specimen.layoutVersion === 2 ? distance(seam[0], seam.at(-1)) : seam.at(-1).x - seam[0].x;
+    step = Math.min(step, span / TUNING.seamSegments * 0.92);
+  }
   return {
     tool,
     start: location,
@@ -98,16 +100,22 @@ export function beginGesture(specimen, tool, location, time = 0, blade, applicat
   };
 }
 
-function bladeContact(specimen, location) {
+function bladeContact(specimen, location, gesture) {
   const { seam } = layoutFor(specimen);
   const { index, sample, gap } = closestSeam(seam, location);
   if (gap <= TUNING.bladeRadius) {
     const seamIndex = Math.min(index, seam.length - 2);
     const added = !specimen.cut[seamIndex];
-    specimen.cut[seamIndex] = true;
+    // Just inside a bend, consecutive contacts can skip a sample or two.
+    const previous = gesture.lastCut ?? seamIndex;
+    if (specimen.layoutVersion === 2 && Math.abs(seamIndex - previous) <= 3) {
+      specimen.cut.fill(true, Math.min(previous, seamIndex), Math.max(previous, seamIndex) + 1);
+    } else specimen.cut[seamIndex] = true;
+    gesture.lastCut = seamIndex;
     return added ? 'cut' : null;
   }
 
+  gesture.lastCut = undefined;
   const opening = openingAt(specimen.cut, sample.t);
   const pinkDepth = opening ? openingHalfWidth(opening, index) : 0;
   if (gap <= Math.min(TUNING.nickRadius, pinkDepth - 1)
@@ -268,7 +276,7 @@ export function moveGesture(specimen, gesture, location, time = 0) {
   while (nextContact <= travel) {
     const sample = between(start, location, nextContact / travel);
     if (gesture.tool === 'blade') {
-      const feedback = bladeContact(specimen, sample);
+      const feedback = bladeContact(specimen, sample, gesture);
       if (feedback) wearBlade(gesture.blade, step);
       if (feedback === 'nick' || !event) event = feedback;
     } else {

@@ -29,6 +29,7 @@ function stroke(harvest, tool, start, end, time = openedAt + 100) {
 }
 
 function relaxedTime(blister, cycles = 1) {
+  if (blister.timing.seed !== undefined) return openedAt + blisterPose(blister, openedAt).next + 140;
   return openedAt + blister.timing.cycle * cycles - blister.timing.stagger * blister.index + 140;
 }
 

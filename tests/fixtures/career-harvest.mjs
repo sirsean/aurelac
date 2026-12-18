@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beginGesture, exposed, moveGesture, peelFront, peelHandle } from '../../src/specimen.js';
 import {
-  CASE_CENTER, PEARL_CENTER, beginHarvestGesture, blisterFold, dragClearsOpening, finishHarvestGesture,
+  CASE_CENTER, PEARL_CENTER, beginHarvestGesture, blisterFold, blisterPose, dragClearsOpening, finishHarvestGesture,
   moveHarvestGesture, openBlisters, pearlIsClean, readyToLift, storeHarvest,
 } from '../../src/harvest.js';
 import { layoutFor, point } from '../../src/geometry.js';
@@ -104,9 +104,8 @@ export function harvestWithGestures(state, {
       if (aim === 'ruin') remember(moveHarvestGesture(harvest, miss, at(-12), time += 49));
       if (harvest.rupture) break;
     }
-    const { cycle, stagger, slack } = blister.timing;
-    const phase = (time - blister.started + stagger * blister.index) % cycle;
-    if (phase > slack / 2) time += cycle - phase + 50;
+    const { slackLeft, next } = blisterPose(blister, time);
+    if (slackLeft < 320) time += next + 50;
     const path = Array.from({ length: 13 }, (_, index) => blisterFold(blister, index / 12));
     const bladeGesture = beginHarvestGesture(harvest, 'blade', path[0], blade, time);
     for (const p of path.slice(1)) remember(moveHarvestGesture(harvest, bladeGesture, p, time += 13));

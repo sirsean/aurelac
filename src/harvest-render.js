@@ -17,14 +17,15 @@ function span(ctx, a, b, color, width) {
 
 function drawBlister(ctx, blister, time, reducedMotion, detached = false) {
   const { center, cut, acid, axis } = blister;
-  const { settled, swell, slackLeft } = blisterPose(blister, time);
+  const { settled, swell, slackLeft, duration } = blisterPose(blister, time);
   const open = readyToLift(blister);
   const pressure = reducedMotion || open || detached ? 0 : swell;
-  const slack = settled ? mix(0.52, 1, clamp(slackLeft / 155)) : 0;
+  const slack = settled ? mix(0.36, 1, clamp(slackLeft / (duration * 0.39))) : 0;
   const angle = Math.atan2(axis.y, axis.x);
   ctx.save();
   ctx.translate(center.x, center.y);
   ctx.rotate(angle);
+  ctx.scale((blister.length ?? 24) / 24, 1);
   if (!detached) {
     stroke(ctx, blisterRoots, '#623424b8', 2.6);
     ctx.save();

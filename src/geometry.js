@@ -98,8 +98,8 @@ export const ATTACHMENTS = makeAttachments(seamPoint,
 const layouts = new WeakMap();
 const originalLayout = { seam: SEAM, anchors: ATTACHMENTS };
 
-function generateLayout(seed, presentation) {
-  const random = randomFrom(seed);
+// Preserve the curve and peel draws of saved work in progress.
+function originalCrease(random, presentation) {
   const startX = mix(96, 102, random()) + (presentation === 'tight' ? 12 : presentation === 'broad' ? -4 : 0);
   const endX = mix(299, 304, random()) + (presentation === 'tight' ? -13 : presentation === 'broad' ? 4 : 0);
   const depth = presentation === 'buried' ? 9 : 0;
@@ -108,9 +108,42 @@ function generateLayout(seed, presentation) {
   const bow = (random() < 0.5 ? -1 : 1) * mix(17, 40, random()) * (presentation === 'tight' ? 1.25 : 1);
   const skew = mix(-12, 12, random());
   // Sweep smoothly from left to right so the lips stay traceable even when the curve reverses.
-  const pointAt = (t) => point(mix(startX, endX, t),
+  return (t) => point(mix(startX, endX, t),
     mix(startY, endY, t) + 4 * t * (1 - t) * (bow + skew * (2 * t - 1)));
+}
 
+const creases = {
+  arch: (t) => 4 * t * (1 - t),
+  hook: (t) => Math.sin(Math.PI * t) * (1 - 1.45 * t) * 2,
+  switchback: (t) => Math.sin(2 * Math.PI * t),
+  scallop: (t) => 0.72 * Math.sin(3 * Math.PI * t),
+};
+
+function rolledCrease(random, presentation) {
+  const angle = mix(-0.76, 0.76, random());
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const normal = point(-dy, dx);
+  const span = mix(189, 202, random()) + (presentation === 'tight' ? -6 : presentation === 'broad' ? 14 : 0);
+  const y = mix(175, 190, random()) + (presentation === 'buried' ? 8 : 0);
+  const names = Object.keys(creases);
+  const shape = names[Math.floor(random() * names.length)];
+  const amplitude = (random() < 0.5 ? -1 : 1) * mix(20, shape === 'arch' ? 41 : 29, random());
+  const reverse = random() < 0.5;
+  const skew = mix(-0.22, 0.22, random());
+  const pointAt = (t) => {
+    const u = t + skew * t * (1 - t);
+    const bend = amplitude * creases[shape](reverse ? 1 - u : u);
+    const along = span * (t - 0.5);
+    return point(200 + along * dx - bend * dy, y + along * dy + bend * dx);
+  };
+  return { shape, pointAt, normal };
+}
+
+function generateLayout({ layoutSeed, presentation, layoutVersion }) {
+  const random = randomFrom(layoutSeed);
+  const { shape, pointAt, normal } = layoutVersion === 2
+    ? rolledCrease(random, presentation) : { pointAt: originalCrease(random, presentation) };
   const rolledCount = 2 + Math.floor(random() * 3);
   const count = NESTS[presentation]?.sections ?? rolledCount;
   const firstFacing = random() < 0.5 ? -1 : 1;
@@ -120,8 +153,12 @@ function generateLayout(seed, presentation) {
     const angle = mix(-0.32, 0.62, random());
     return { size: 3 + Math.floor(random() * 3), direction: point(facing * Math.cos(angle), Math.sin(angle)) };
   });
+  const seam = sampleSeam(pointAt);
+  // As the lips part, stretch across the whole cut instead of offsetting
+  // tight bends along their local normals (which would fold over each other).
+  if (normal) for (const sample of seam) sample.across = normal;
   return {
-    seam: sampleSeam(pointAt),
+    shape, seam,
     anchors: makeAttachments(pointAt, pieces, mix(0.63, 0.72, random()), mix(0.30, 0.40, random())),
   };
 }
@@ -129,7 +166,7 @@ function generateLayout(seed, presentation) {
 // Saved runs carry just the seed. Runs made before generated layouts keep the original geometry.
 export function layoutFor(state) {
   if (state.layoutSeed === undefined) return originalLayout;
-  if (!layouts.has(state)) layouts.set(state, generateLayout(state.layoutSeed, state.presentation));
+  if (!layouts.has(state)) layouts.set(state, generateLayout(state));
   return layouts.get(state);
 }
 
@@ -161,7 +198,12 @@ export function openingHalfWidth(range, index) {
 }
 
 export function openingLip(seam, range, index, side) {
-  return offset(seam[index], side * openingHalfWidth(range, index));
+  const sample = seam[index];
+  const width = openingHalfWidth(range, index);
+  if (!sample.across) return offset(sample, side * width);
+  const spine = between(seam[0], seam.at(-1), sample.t);
+  const center = between(sample, spine, Math.min(0.82, width / 70));
+  return offset({ ...center, normal: sample.across }, side * width);
 }
 
 export function closestSeam(seam, location) {

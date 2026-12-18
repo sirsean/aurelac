@@ -128,7 +128,6 @@ export function startBench({ store, mode, effects, settings, onAscent }) {
     'blister-cut': 'The fold is free. Grip the blister and drag it past the lip.',
     'blister-attached': 'The fold still holds the blister.',
     'blister-in-husk': 'Drag the cut blister clear of the opening.',
-    'blister-lifted': 'The blister is out. The pearl is showing through.',
     'pearl-revealed': 'The root pearl is exposed. Spray the coating with Fazer.',
     rupture: 'The blister ruptures. Gas escapes into the opening.',
     loss: 'The root pearl is gone.',
@@ -468,7 +467,11 @@ export function startBench({ store, mode, effects, settings, onAscent }) {
       updateTool();
       return;
     }
-    report(result === 'rupture' && lossReady() ? messages.loss : messages[result]);
+    if (result === 'blister-lifted') {
+      const left = harvest.blisters.filter(({ removed }) => !removed).length;
+      report(left === harvest.blisters.length - 1
+        ? `The pearl is showing through. ${left} blisters left.` : `The blister is out. ${left} left.`);
+    } else report(result === 'rupture' && lossReady() ? messages.loss : messages[result]);
     if (result === 'rupture') finishGesture();
     if (toolChanges.has(result)) updateTool();
   }
@@ -497,6 +500,7 @@ export function startBench({ store, mode, effects, settings, onAscent }) {
     }
     if (harvest.stage === 'membrane' && exposed(specimen)) {
       openBlisters(harvest, specimen, time);
+      if (harvest.stage === 'blisters') report(`${feedback.textContent} ${harvest.blisters.length} blisters.`);
       updateTool();
     }
   }
